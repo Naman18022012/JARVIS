@@ -19,6 +19,14 @@ FILES = [
      "models/piper/en_US-amy-medium.onnx"),
     ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json",
      "models/piper/en_US-amy-medium.onnx.json"),
+    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx",
+     "models/piper/en_US-ryan-high.onnx"),
+    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx.json",
+     "models/piper/en_US-ryan-high.onnx.json"),
+    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_IN/neerja/medium/en_IN-neerja-medium.onnx",
+     "models/piper/en_IN-neerja-medium.onnx"),
+    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_IN/neerja/medium/en_IN-neerja-medium.onnx.json",
+     "models/piper/en_IN-neerja-medium.onnx.json"),
 ]
 
 MIRROR = "https://hf-mirror.com"
