@@ -15,7 +15,7 @@ CHUNK_MS = 128
 class WakeWordListener:
     """Streams mic audio through openWakeWord; yields utterances after activation."""
 
-    def __init__(self, threshold: float = 0.5, silence_ms: int = 700):
+    def __init__(self, threshold: float = 0.5, silence_ms: int = 700, device=None):
         from openwakeword.model import Model
 
         local = ROOT / "models" / "hey_jarvis_v0.1.onnx"
@@ -28,6 +28,9 @@ class WakeWordListener:
             self.model = Model(wakeword_models=["hey_jarvis_v0.1"], inference_framework="onnx")
         self.threshold = threshold
         self.silence_chunks = silence_ms // CHUNK_MS
+        self.device = device
+        if device is not None:
+            print(f"Using mic [{device}]: {sd.query_devices(device)['name']}")
         self.ring = deque(maxlen=SAMPLE_RATE * 2 // (SAMPLE_RATE * CHUNK_MS // 1000))
         self.listening = False
 
@@ -56,7 +59,7 @@ class WakeWordListener:
                     silent[0] = 0
 
         self._last_score = 0.0
-        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback):
+        with sd.InputStream(device=self.device, samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback):
             max_chunks = SAMPLE_RATE * 12 // (SAMPLE_RATE * CHUNK_MS // 1000)
             ticks = 0
             while not self.listening:

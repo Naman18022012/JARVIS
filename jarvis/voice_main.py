@@ -45,8 +45,9 @@ def main() -> None:
     transcriber = Transcriber(cfg["stt"]["model"])
     speaker = Speaker(cfg["tts"]["voice"], cfg["tts"].get("piper_voice", "en_US-amy-medium"))
     ww_cfg = cfg["wake_word"]
+    mic_device = cfg.get("mic", {}).get("device")
     listener = (
-        WakeWordListener(threshold=ww_cfg["threshold"], silence_ms=ww_cfg.get("silence_ms", 700))
+        WakeWordListener(threshold=ww_cfg["threshold"], silence_ms=ww_cfg.get("silence_ms", 700), device=mic_device)
         if ww_cfg["enabled"]
         else None
     )
@@ -89,7 +90,7 @@ def main() -> None:
             import numpy as np
 
             frames = []
-            stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32")
+            stream = sd.InputStream(device=cfg.get("mic", {}).get("device"), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
             with stream:
                 while stream.active:
                     data, _ = stream.read(SAMPLE_RATE // 10)
