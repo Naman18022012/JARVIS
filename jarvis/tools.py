@@ -194,18 +194,29 @@ def make_registry(allowed_root: str, blocked_commands: list[str], memory_path: P
         return f"Launched {target}"
 
     def web_search(query: str) -> str:
-        url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
-        with httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as client:
-            response = client.get(url)
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        }
+        with httpx.Client(timeout=20, follow_redirects=True, headers=headers) as client:
+            response = client.get(f"https://html.duckduckgo.com/html/?q={quote_plus(query)}")
             response.raise_for_status()
-        soup = BeautifulSoup(response.text, "html.parser")
-        results = []
-        for result in soup.select(".result")[:5]:
-            title_el = result.select_one(".result__title")
-            snippet_el = result.select_one(".result__snippet")
-            link_el = result.select_one("a.result__a")
-            if title_el and link_el:
-                results.append(f"- {title_el.get_text(strip=True)}\n  {link_el.get('href', '')}\n  {snippet_el.get_text(strip=True) if snippet_el else ''}")
+            soup = BeautifulSoup(response.text, "html.parser")
+            results = []
+            for result in soup.select(".result")[:5]:
+                title_el = result.select_one(".result__title")
+                snippet_el = result.select_one(".result__snippet")
+                link_el = result.select_one("a.result__a")
+                if title_el and link_el:
+                    results.append(f"- {title_el.get_text(strip=True)}\n  {link_el.get('href', '')}\n  {snippet_el.get_text(strip=True) if snippet_el else ''}")
+            if not results:
+                response = client.get(f"https://lite.duckduckgo.com/lite/?q={quote_plus(query)}")
+                response.raise_for_status()
+                soup = BeautifulSoup(response.text, "html.parser")
+                for link_el in soup.select("a.result-link")[:5]:
+                    snippet = link_el.find_parent("tr")
+                    snippet = snippet.find_next_sibling("tr") if snippet else None
+                    snippet_text = snippet.get_text(strip=True) if snippet else ""
+                    results.append(f"- {link_el.get_text(strip=True)}\n  {link_el.get('href', '')}\n  {snippet_text}")
         return "\n".join(results) or "No results found."
 
     def fetch_url(url: str) -> str:
