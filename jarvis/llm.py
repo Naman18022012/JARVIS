@@ -10,12 +10,13 @@ MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
 
 
 class LLMClient:
-    """Chat client for Mistral API. Ollama support slots in here later:
-    same tool-calling contract, different base_url."""
+    """Chat client for OpenAI-compatible APIs (Mistral, Groq, Ollama, ...).
+    Tool calling uses the same schema across providers."""
 
-    def __init__(self, api_key: str, model: str, system_prompt_fn=None):
+    def __init__(self, api_key: str, model: str, base_url: str = MISTRAL_URL, system_prompt_fn=None):
         self.api_key = api_key
         self.model = model
+        self.base_url = base_url
         self.system_prompt_fn = system_prompt_fn
         self.messages: list[dict] = []
 
@@ -49,15 +50,19 @@ class LLMClient:
         for attempt in range(3):
             try:
                 with httpx.Client(timeout=60) as client:
-                    response = client.post(MISTRAL_URL, json=body, headers=headers)
+                    response = client.post(self.base_url, json=body, headers=headers)
                     response.raise_for_status()
                     return response.json()
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if status in (401, 403):
                     raise RuntimeError(
-                        "Mistral rejected the API key (401/403). "
-                        "Check MISTRAL_API_KEY in your .env file."
+                        "API rejected the key (401/403). Check the *_API_KEY in your .env file."
+                    ) from exc
+                if status == 402:
+                    raise RuntimeError(
+                        "Your API account has no active plan/credits (402). "
+                        "Check billing on the provider's console."
                     ) from exc
                 if status == 429:
                     last_error = RuntimeError(

@@ -1,9 +1,11 @@
 llm:
-  provider: mistral
-  model: mistral-small-latest
-  # Used when provider == ollama
-  ollama_base_url: http://localhost:11434
-  ollama_model: llama3.1:8b
+  provider: groq
+  model: llama-3.3-70b-versatile
+  base_url: https://api.groq.com/openai/v1/chat/completions
+  # Alternative (paid): mistral
+  # base_url: https://api.mistral.ai/v1/chat/completions
+  # model: mistral-small-latest
+  # Local offline option: ollama (base_url http://localhost:11434/v1/chat/completions)
 
 stt:
   model: base.en            # faster-whisper size: tiny.en | base.en | small.en

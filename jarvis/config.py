@@ -34,7 +34,10 @@ def load_config() -> dict:
 
 
 def api_key() -> str:
-    key = os.getenv("MISTRAL_API_KEY")
+    provider = os.getenv("JARVIS_LLM_PROVIDER", "groq")
+    key = os.getenv(f"{provider.upper()}_API_KEY")
     if not key:
-        raise SystemExit("MISTRAL_API_KEY missing. Copy .env.example to .env and set it.")
+        raise SystemExit(
+            f"{provider.upper()}_API_KEY missing. Copy .env.example to .env and set it."
+        )
     return key

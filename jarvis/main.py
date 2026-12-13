@@ -1,6 +1,7 @@
 import logging
+import os
 
-from .config import ROOT, api_key, load_config
+from .config import ROOT
 from .llm import LLMClient
 from .persona import build_system_prompt
 from .tools import TOOLS_SPEC, registry, make_registry
@@ -32,7 +33,16 @@ def build_client(cfg: dict) -> LLMClient:
             memory_path=ROOT / "memory.txt",
         )
     )
-    return LLMClient(api_key(), cfg["llm"]["model"], system_prompt_fn=build_system_prompt)
+    llm_cfg = cfg["llm"]
+    os.environ.setdefault("JARVIS_LLM_PROVIDER", llm_cfg["provider"])
+    from .config import api_key
+
+    return LLMClient(
+        api_key(),
+        llm_cfg["model"],
+        base_url=llm_cfg["base_url"],
+        system_prompt_fn=build_system_prompt,
+    )
 
 
 def main() -> None:
