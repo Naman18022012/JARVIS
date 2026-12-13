@@ -1,7 +1,7 @@
 llm:
-  provider: groq
-  model: llama-3.3-70b-versatile
-  base_url: https://api.groq.com/openai/v1/chat/completions
+  provider: github
+  model: openai/gpt-4o-mini
+  base_url: https://models.github.ai/inference/chat/completions
   # Alternative (free with GitHub account): github models
   # provider: github
   # model: openai/gpt-4o-mini
