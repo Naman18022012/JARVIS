@@ -29,16 +29,37 @@ class LLMClient:
             reply = self._call(tools)
             choice = reply["choices"][0]
             message = choice["message"]
-            self.messages.append(message)
+            self.messages.append(self._sanitize_message(message))
             if not message.get("tool_calls"):
                 return message["content"] or ""
             for call in message["tool_calls"]:
                 yield_message = self._dispatch_tool(call)
                 if yield_message:
                     self.messages.append(
-                        {"role": "tool", "name": call["function"]["name"], "content": yield_message}
+                        {"role": "tool", "tool_call_id": call.get("id") or "call_0", "content": yield_message}
                     )
         return "I hit my tool-use limit for that request. Try rephrasing?"
+
+    @staticmethod
+    def _sanitize_message(message: dict) -> dict:
+        clean = {"role": message.get("role", "assistant")}
+        content = message.get("content")
+        if content is not None:
+            clean["content"] = content
+        tool_calls = message.get("tool_calls")
+        if tool_calls:
+            calls = []
+            for i, call in enumerate(tool_calls):
+                fn = call.get("function", {})
+                args = fn.get("arguments")
+                if not isinstance(args, str):
+                    args = json.dumps(args or {})
+                calls.append(
+                    {"id": call.get("id") or f"call_{i}", "type": "function",
+                     "function": {"name": fn.get("name"), "arguments": args}}
+                )
+            clean["tool_calls"] = calls
+        return clean
 
     def _call(self, tools: list[dict]) -> dict:
         messages = list(self.messages)
@@ -70,12 +91,12 @@ class LLMClient:
                         "Your API account has no active plan/credits (402). "
                         "Check billing on the provider's console."
                     ) from exc
-                if status == 429:
+                if status == 429 or status >= 500:
                     last_error = RuntimeError(
-                        "Rate limited by Mistral (429). Waiting a few seconds and retrying..."
+                        f"AI service busy ({status}). Waiting a few seconds and retrying..."
                     )
-                    log.warning("429 from Mistral, attempt %d/3", attempt + 1)
-                    time.sleep(5 * (attempt + 1))
+                    log.warning("%d from API, attempt %d/3", status, attempt + 1)
+                    time.sleep(3 * (attempt + 1))
                     continue
                 raise RuntimeError(f"API error {status}: {exc.response.text[:200]}") from exc
             except httpx.HTTPError as exc:
