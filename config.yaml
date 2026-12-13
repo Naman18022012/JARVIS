@@ -17,6 +17,7 @@ stt:
 
 tts:
   voice: en_US-amy-medium   # piper voice name
+  greeting: "Welcome back, Mr. Stark. All systems are online."
 
 wake_word:
   enabled: true

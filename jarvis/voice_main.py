@@ -24,8 +24,10 @@ def main() -> None:
     ww_cfg = cfg["wake_word"]
     listener = WakeWordListener(threshold=ww_cfg["threshold"]) if ww_cfg["enabled"] else None
 
+    greeting = cfg["tts"].get("greeting", "Jarvis online. Say hey Jarvis to talk to me.")
+
     if listener:
-        speaker.say("Jarvis online. Say hey Jarvis to talk to me.")
+        speaker.say(greeting)
         print("Listening for the wake word... (Ctrl+C to quit)")
         loop = True
         while loop:
