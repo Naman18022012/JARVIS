@@ -43,6 +43,7 @@ class WakeWordListener:
             self.ring.append(chunk)
             scores = self.model.predict(chunk)
             score = max(scores.values())
+            self._last_score = score
             if not self.listening and score >= self.threshold:
                 self.listening = True
                 buffer.extend(self.ring)
@@ -54,10 +55,16 @@ class WakeWordListener:
                 else:
                     silent[0] = 0
 
+        self._last_score = 0.0
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback):
             max_chunks = SAMPLE_RATE * 12 // (SAMPLE_RATE * CHUNK_MS // 1000)
+            ticks = 0
             while not self.listening:
                 sd.sleep(CHUNK_MS)
+                ticks += 1
+                if ticks % 10 == 0:
+                    print(f"\r[wake word score: {self._last_score:.2f} / needs {self.threshold:.2f}]  ", end="", flush=True)
+            print("\r" + " " * 50 + "\r", end="", flush=True)
             while silent[0] < self.silence_chunks and len(buffer) < max_chunks:
                 sd.sleep(CHUNK_MS)
         self.listening = False
