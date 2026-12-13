@@ -10,9 +10,47 @@ from urllib.parse import quote_plus
 import httpx
 from bs4 import BeautifulSoup
 
+from .media import next_track, play_pause, prev_track, volume_set
+
 log = logging.getLogger("jarvis.tools")
 
 TOOLS_SPEC = [
+    {
+        "type": "function",
+        "function": {
+            "name": "play_pause",
+            "description": "Toggle play/pause for whatever media is playing (YouTube Music, Spotify, etc.).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "next_track",
+            "description": "Skip to the next track in the current media player.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "prev_track",
+            "description": "Go back to the previous track in the current media player.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "volume_set",
+            "description": "Set the system volume to a percentage (0-100).",
+            "parameters": {
+                "type": "object",
+                "properties": {"percent": {"type": "integer", "description": "0 to 100"}},
+                "required": ["percent"],
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -169,6 +207,10 @@ def make_registry(allowed_root: str, blocked_commands: list[str]) -> dict:
         "open_app": open_app,
         "web_search": web_search,
         "fetch_url": fetch_url,
+        "play_pause": play_pause,
+        "next_track": next_track,
+        "prev_track": prev_track,
+        "volume_set": volume_set,
     }
 
 
