@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 
 import httpx
 
@@ -44,10 +45,33 @@ class LLMClient:
             messages.insert(0, {"role": "system", "content": self.system_prompt_fn()})
         body = {"model": self.model, "messages": messages, "tools": tools}
         headers = {"Authorization": f"Bearer {self.api_key}"}
-        with httpx.Client(timeout=60) as client:
-            response = client.post(MISTRAL_URL, json=body, headers=headers)
-            response.raise_for_status()
-            return response.json()
+        last_error = None
+        for attempt in range(3):
+            try:
+                with httpx.Client(timeout=60) as client:
+                    response = client.post(MISTRAL_URL, json=body, headers=headers)
+                    response.raise_for_status()
+                    return response.json()
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if status in (401, 403):
+                    raise RuntimeError(
+                        "Mistral rejected the API key (401/403). "
+                        "Check MISTRAL_API_KEY in your .env file."
+                    ) from exc
+                if status == 429:
+                    last_error = RuntimeError(
+                        "Rate limited by Mistral (429). Waiting a few seconds and retrying..."
+                    )
+                    log.warning("429 from Mistral, attempt %d/3", attempt + 1)
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                raise RuntimeError(f"Mistral API error {status}: {exc.response.text[:200]}") from exc
+            except httpx.HTTPError as exc:
+                last_error = RuntimeError(f"Network problem talking to Mistral: {exc}")
+                log.warning("network error, attempt %d/3", attempt + 1)
+                time.sleep(2 * (attempt + 1))
+        raise last_error or RuntimeError("Could not reach Mistral API")
 
     def _dispatch_tool(self, call: dict) -> str:
         from .tools import registry

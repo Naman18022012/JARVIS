@@ -40,7 +40,10 @@ def main() -> None:
             if user_text.lower() in {"exit", "goodbye", "stop"}:
                 speaker.say("Goodbye.")
                 break
-            reply = client.chat(user_text, TOOLS_SPEC)
+            try:
+                reply = client.chat(user_text, TOOLS_SPEC)
+            except RuntimeError as exc:
+                reply = f"Problem: {exc}"
             print(f"jarvis   > {reply}\n")
             speaker.say(reply)
     else:
@@ -69,7 +72,10 @@ def main() -> None:
             if not user_text:
                 continue
             print(f"you      > {user_text}")
-            reply = client.chat(user_text, TOOLS_SPEC)
+            try:
+                reply = client.chat(user_text, TOOLS_SPEC)
+            except RuntimeError as exc:
+                reply = f"Problem: {exc}"
             print(f"jarvis   > {reply}\n")
             speaker.say(reply)
 

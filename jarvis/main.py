@@ -54,7 +54,11 @@ def main() -> None:
             client.reset()
             print("Memory cleared.")
             continue
-        reply = client.chat(user_text, TOOLS_SPEC)
+        try:
+            reply = client.chat(user_text, TOOLS_SPEC)
+        except RuntimeError as exc:
+            print(f"jarvis > [problem] {exc}\n")
+            continue
         print(f"jarvis > {reply}\n")
 
 
