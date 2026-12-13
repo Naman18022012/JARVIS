@@ -1,0 +1,52 @@
+import logging
+from collections import deque
+
+import numpy as np
+import sounddevice as sd
+
+log = logging.getLogger("jarvis.wakeword")
+
+SAMPLE_RATE = 16000
+CHUNK_MS = 128
+
+
+class WakeWordListener:
+    """Streams mic audio through openWakeWord; yields utterances after activation."""
+
+    def __init__(self, threshold: float = 0.5, silence_ms: int = 1200):
+        from openwakeword.model import Model
+
+        self.model = Model(wakeword_models=["hey_jarvis_v0.1"], inference_framework="onnx")
+        self.threshold = threshold
+        self.silence_chunks = silence_ms // CHUNK_MS
+        self.ring = deque(maxlen=SAMPLE_RATE * 2 // (SAMPLE_RATE * CHUNK_MS // 1000))
+        self.listening = False
+
+    def listen(self) -> np.ndarray:
+        """Blocking generator loop: returns full utterance audio once detected."""
+        buffer: list[np.ndarray] = []
+        silent = [0]
+        self.ring.clear()
+        self.model.reset()
+
+        def callback(indata, frames, time_info, status):
+            chunk = (indata[:, 0] * 32767).astype(np.int16)
+            self.ring.append(chunk)
+            scores = self.model.predict(chunk)
+            score = max(scores.values())
+            if not self.listening and score >= self.threshold:
+                self.listening = True
+                buffer.extend(self.ring)
+                self.ring.clear()
+            elif self.listening:
+                buffer.append(chunk)
+                if score < self.threshold * 0.4:
+                    silent[0] += 1
+                else:
+                    silent[0] = 0
+
+        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback):
+            while not self.listening or silent[0] < self.silence_chunks:
+                sd.sleep(CHUNK_MS)
+        self.listening = False
+        return np.concatenate(buffer).astype(np.float32) / 32767.0

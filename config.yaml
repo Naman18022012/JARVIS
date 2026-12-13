@@ -1,0 +1,27 @@
+llm:
+  provider: mistral
+  model: mistral-small-latest
+  # Used when provider == ollama
+  ollama_base_url: http://localhost:11434
+  ollama_model: llama3.1:8b
+
+stt:
+  model: base.en            # faster-whisper size: tiny.en | base.en | small.en
+  sample_rate: 16000
+
+tts:
+  voice: en_US-amy-medium   # piper voice name
+
+wake_word:
+  enabled: true
+  name: hey jarvis
+  threshold: 0.5
+
+tools:
+  allowed_root: "~"         # file tools are jailed under this directory
+  blocked_commands:         # never callable, even indirectly
+    - rm
+    - mkfs
+    - dd
+    - shutdown
+    - reboot

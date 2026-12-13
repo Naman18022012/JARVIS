@@ -1,0 +1,22 @@
+import numpy as np
+
+SAMPLE_RATE = 16000
+
+
+class Transcriber:
+    """Local speech-to-text with faster-whisper."""
+
+    def __init__(self, model_size: str = "base.en"):
+        from faster_whisper import WhisperModel
+
+        self.model = WhisperModel(model_size, device="cpu", compute_type="int8")
+
+    def transcribe(self, audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> str:
+        if sample_rate != SAMPLE_RATE:
+            audio = np.interp(
+                np.linspace(0, len(audio) / sample_rate, int(len(audio) / sample_rate * SAMPLE_RATE)),
+                np.arange(len(audio)) / sample_rate,
+                audio,
+            )
+        segments, _ = self.model.transcribe(audio, language="en")
+        return " ".join(segment.text.strip() for segment in segments).strip()
