@@ -42,6 +42,7 @@ def build_client(cfg: dict) -> LLMClient:
         llm_cfg["model"],
         base_url=llm_cfg["base_url"],
         system_prompt_fn=build_system_prompt,
+        reasoning_effort=llm_cfg.get("reasoning_effort"),
     )
 
 

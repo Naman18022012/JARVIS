@@ -13,17 +13,28 @@ class LLMClient:
     """Chat client for OpenAI-compatible APIs (Mistral, Groq, Ollama, ...).
     Tool calling uses the same schema across providers."""
 
-    def __init__(self, api_key: str, model: str, base_url: str = MISTRAL_URL, system_prompt_fn=None):
+    def __init__(self, api_key: str, model: str, base_url: str = MISTRAL_URL, system_prompt_fn=None, reasoning_effort: str | None = None):
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
         self.system_prompt_fn = system_prompt_fn
+        self.reasoning_effort = reasoning_effort
         self.messages: list[dict] = []
 
     def reset(self) -> None:
         self.messages = []
 
+    def _trim_history(self, limit: int = 20) -> None:
+        if len(self.messages) <= limit:
+            return
+        trimmed = self.messages[-limit:]
+        while trimmed and trimmed[0].get("role") != "user":
+            trimmed.pop(0)
+        self.messages = trimmed
+        log.info("history trimmed to %d messages", len(self.messages))
+
     def chat(self, user_text: str, tools: list[dict], max_turns: int = 6) -> str:
+        self._trim_history()
         self.messages.append({"role": "user", "content": user_text})
         for _ in range(max_turns):
             reply = self._call(tools)
@@ -67,6 +78,8 @@ class LLMClient:
         if self.system_prompt_fn:
             messages.insert(0, {"role": "system", "content": self.system_prompt_fn()})
         body = {"model": self.model, "messages": messages, "tools": tools}
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         headers = {"Authorization": f"Bearer {self.api_key}"}
         last_error = None
         for attempt in range(3):

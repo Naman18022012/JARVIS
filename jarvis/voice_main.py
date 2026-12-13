@@ -1,4 +1,5 @@
 import logging
+import time
 import traceback
 
 from .config import api_key, load_config
@@ -17,25 +18,29 @@ logging.basicConfig(
 log = logging.getLogger("jarvis.voice_main")
 
 
-def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, user_text: str) -> None:
+def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, user_text: str, utterance_audio=None) -> None:
     print(f"you      > {user_text}")
     log.info("user: %s", user_text)
     if user_text.lower() in {"exit", "goodbye", "stop"}:
         speaker.say("Goodbye.")
         raise KeyboardInterrupt
+    t0 = time.time()
     try:
         reply = client.chat(user_text, TOOLS_SPEC)
     except Exception:
         traceback.print_exc()
         reply = "Problem: something went wrong talking to my brain. Check the console."
+    print(f"[brain: {time.time() - t0:.1f}s]")
     if not reply.strip():
         reply = "I got your message but drew a blank. Try rephrasing?"
     print(f"jarvis   > {reply}\n")
     log.info("reply: %s", reply)
+    t0 = time.time()
     try:
         speaker.say(reply)
     except Exception:
         traceback.print_exc()
+    print(f"[voice: {time.time() - t0:.1f}s]")
 
 
 def main() -> None:
@@ -63,11 +68,13 @@ def main() -> None:
             except KeyboardInterrupt:
                 break
             print("[heard the wake word, listening to your question...]")
+            t0 = time.time()
             try:
                 user_text = transcriber.transcribe(audio, SAMPLE_RATE)
             except Exception:
                 traceback.print_exc()
                 continue
+            print(f"[ears: {time.time() - t0:.1f}s]")
             if not user_text:
                 print("[couldn't make out what you said]")
                 continue
