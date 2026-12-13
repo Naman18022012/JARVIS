@@ -1,0 +1,67 @@
+"""Direct, resumable, progress-printing model downloader with mirror fallback."""
+import urllib.request
+from pathlib import Path
+
+from .config import ROOT
+
+FILES = [
+    ("https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/model.bin",
+     "models/faster-whisper-base.en/model.bin"),
+    ("https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/config.json",
+     "models/faster-whisper-base.en/config.json"),
+    ("https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/tokenizer.json",
+     "models/faster-whisper-base.en/tokenizer.json"),
+    ("https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/vocabulary.txt",
+     "models/faster-whisper-base.en/vocabulary.txt"),
+    ("https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx",
+     "models/hey_jarvis_v0.1.onnx"),
+    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx",
+     "models/piper/en_US-amy-medium.onnx"),
+    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json",
+     "models/piper/en_US-amy-medium.onnx.json"),
+]
+
+MIRROR = "https://hf-mirror.com"
+
+
+def fetch(url: str, rel: str) -> None:
+    dest = ROOT / rel
+    if dest.exists() and dest.stat().st_size > 0:
+        print(f"  {dest.name}: already present, skipping")
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    urls = [url, url.replace("https://huggingface.co", MIRROR)]
+    last_err = None
+    for attempt, target in enumerate(urls):
+        try:
+            req = urllib.request.Request(target, headers={"User-Agent": "jarvis/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
+                total = int(resp.headers.get("content-length") or 0)
+                done = 0
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if total:
+                        pct = 100 * done / total
+                        print(f"  {dest.name}: {done/1e6:7.1f}/{total/1e6:.1f} MB ({pct:3.0f}%)", end="\r", flush=True)
+            print(f"  {dest.name}: DONE{' ' * 30}")
+            return
+        except Exception as exc:
+            last_err = exc
+            print(f"\n  {dest.name}: attempt {attempt + 1} failed ({exc})")
+            dest.unlink(missing_ok=True)
+    raise SystemExit(f"FAILED to download {dest.name}: {last_err}")
+
+
+def main() -> None:
+    print("Downloading Jarvis voice models (live progress, mirror fallback)...")
+    for url, rel in FILES:
+        fetch(url, rel)
+    print("ALL MODELS READY")
+
+
+if __name__ == "__main__":
+    main()

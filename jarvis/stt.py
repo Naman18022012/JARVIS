@@ -1,5 +1,7 @@
 import numpy as np
 
+from .config import ROOT
+
 SAMPLE_RATE = 16000
 
 
@@ -9,6 +11,9 @@ class Transcriber:
     def __init__(self, model_size: str = "base.en"):
         from faster_whisper import WhisperModel
 
+        local = ROOT / model_size
+        if (local / "model.bin").exists():
+            model_size = str(local)
         self.model = WhisperModel(model_size, device="cpu", compute_type="int8")
 
     def transcribe(self, audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> str:

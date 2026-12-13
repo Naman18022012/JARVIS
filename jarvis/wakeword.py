@@ -4,6 +4,8 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 
+from .config import ROOT
+
 log = logging.getLogger("jarvis.wakeword")
 
 SAMPLE_RATE = 16000
@@ -15,10 +17,15 @@ class WakeWordListener:
 
     def __init__(self, threshold: float = 0.5, silence_ms: int = 1200):
         from openwakeword.model import Model
-        from openwakeword.utils import download_models
 
-        download_models()
-        self.model = Model(wakeword_models=["hey_jarvis_v0.1"], inference_framework="onnx")
+        local = ROOT / "models" / "hey_jarvis_v0.1.onnx"
+        if local.exists():
+            self.model = Model(wakeword_models=[str(local)], inference_framework="onnx")
+        else:
+            from openwakeword.utils import download_models
+
+            download_models()
+            self.model = Model(wakeword_models=["hey_jarvis_v0.1"], inference_framework="onnx")
         self.threshold = threshold
         self.silence_chunks = silence_ms // CHUNK_MS
         self.ring = deque(maxlen=SAMPLE_RATE * 2 // (SAMPLE_RATE * CHUNK_MS // 1000))
