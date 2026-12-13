@@ -1,8 +1,9 @@
 llm:
   provider: gemini
-  model: gemini-3.8-flash
+  model: gemini-2.5-flash
   base_url: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
-  reasoning_effort: low   # low = fast replies; use medium/high for smarter (slower) answers
+  reasoning_effort: none   # none = instant replies; use low/medium for harder questions
+  # Alternative: gemini-3.8-flash with reasoning_effort: low (smarter but much slower)
   # Alternative (free): groq
   # provider: groq
   # model: llama-3.3-70b-versatile
