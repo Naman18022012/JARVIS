@@ -54,6 +54,18 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "remember",
+            "description": "Permanently remember a fact about the user (name, preferences, instructions). Persists across restarts.",
+            "parameters": {
+                "type": "object",
+                "properties": {"fact": {"type": "string"}},
+                "required": ["fact"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_files",
             "description": "List files and folders in a directory.",
             "parameters": {
@@ -140,9 +152,16 @@ def _expand_within_root(path: str, allowed_root: Path) -> Path:
     return candidate
 
 
-def make_registry(allowed_root: str, blocked_commands: list[str]) -> dict:
+def make_registry(allowed_root: str, blocked_commands: list[str], memory_path: Path | None = None) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
+
+    def remember(fact: str) -> str:
+        if memory_path is None:
+            raise ToolError("Memory is not configured")
+        with open(memory_path, "a", encoding="utf-8") as f:
+            f.write(f"- {fact}\n")
+        return f"Remembered: {fact}"
 
     def list_files(path: str) -> str:
         target = _expand_within_root(path, root)
@@ -211,6 +230,7 @@ def make_registry(allowed_root: str, blocked_commands: list[str]) -> dict:
         "next_track": next_track,
         "prev_track": prev_track,
         "volume_set": volume_set,
+        "remember": remember,
     }
 
 

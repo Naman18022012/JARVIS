@@ -12,9 +12,10 @@ class LLMClient:
     """Chat client for Mistral API. Ollama support slots in here later:
     same tool-calling contract, different base_url."""
 
-    def __init__(self, api_key: str, model: str):
+    def __init__(self, api_key: str, model: str, system_prompt_fn=None):
         self.api_key = api_key
         self.model = model
+        self.system_prompt_fn = system_prompt_fn
         self.messages: list[dict] = []
 
     def reset(self) -> None:
@@ -38,7 +39,10 @@ class LLMClient:
         return "I hit my tool-use limit for that request. Try rephrasing?"
 
     def _call(self, tools: list[dict]) -> dict:
-        body = {"model": self.model, "messages": self.messages, "tools": tools}
+        messages = list(self.messages)
+        if self.system_prompt_fn:
+            messages.insert(0, {"role": "system", "content": self.system_prompt_fn()})
+        body = {"model": self.model, "messages": messages, "tools": tools}
         headers = {"Authorization": f"Bearer {self.api_key}"}
         with httpx.Client(timeout=60) as client:
             response = client.post(MISTRAL_URL, json=body, headers=headers)

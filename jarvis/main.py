@@ -1,7 +1,8 @@
 import logging
 
-from .config import api_key, load_config
+from .config import ROOT, api_key, load_config
 from .llm import LLMClient
+from .persona import build_system_prompt
 from .tools import TOOLS_SPEC, registry, make_registry
 
 logging.basicConfig(
@@ -25,9 +26,13 @@ def build_client(cfg: dict) -> LLMClient:
     global registry
     registry.clear()
     registry.update(
-        make_registry(cfg["tools"]["allowed_root"], cfg["tools"].get("blocked_commands", []))
+        make_registry(
+            cfg["tools"]["allowed_root"],
+            cfg["tools"].get("blocked_commands", []),
+            memory_path=ROOT / "memory.txt",
+        )
     )
-    return LLMClient(api_key(), cfg["llm"]["model"])
+    return LLMClient(api_key(), cfg["llm"]["model"], system_prompt_fn=build_system_prompt)
 
 
 def main() -> None:
