@@ -1,7 +1,7 @@
 import logging
 import os
 
-from .config import ROOT
+from .config import ROOT, load_config
 from .llm import LLMClient
 from .persona import build_system_prompt
 from .tools import TOOLS_SPEC, registry, make_registry
