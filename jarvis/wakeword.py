@@ -55,7 +55,10 @@ class WakeWordListener:
                     silent[0] = 0
 
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback):
-            while not self.listening or silent[0] < self.silence_chunks:
+            max_chunks = SAMPLE_RATE * 12 // (SAMPLE_RATE * CHUNK_MS // 1000)
+            while not self.listening:
+                sd.sleep(CHUNK_MS)
+            while silent[0] < self.silence_chunks and len(buffer) < max_chunks:
                 sd.sleep(CHUNK_MS)
         self.listening = False
         return np.concatenate(buffer).astype(np.float32) / 32767.0

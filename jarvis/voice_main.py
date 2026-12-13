@@ -1,4 +1,5 @@
 import logging
+import traceback
 
 from .config import api_key, load_config
 from .llm import LLMClient
@@ -13,6 +14,28 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(name)s %(levelname)s %(message)s",
 )
+log = logging.getLogger("jarvis.voice_main")
+
+
+def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, user_text: str) -> None:
+    print(f"you      > {user_text}")
+    log.info("user: %s", user_text)
+    if user_text.lower() in {"exit", "goodbye", "stop"}:
+        speaker.say("Goodbye.")
+        raise KeyboardInterrupt
+    try:
+        reply = client.chat(user_text, TOOLS_SPEC)
+    except Exception:
+        traceback.print_exc()
+        reply = "Problem: something went wrong talking to my brain. Check the console."
+    if not reply.strip():
+        reply = "I got your message but drew a blank. Try rephrasing?"
+    print(f"jarvis   > {reply}\n")
+    log.info("reply: %s", reply)
+    try:
+        speaker.say(reply)
+    except Exception:
+        traceback.print_exc()
 
 
 def main() -> None:
@@ -22,32 +45,37 @@ def main() -> None:
     transcriber = Transcriber(cfg["stt"]["model"])
     speaker = Speaker(cfg["tts"]["voice"])
     ww_cfg = cfg["wake_word"]
-    listener = WakeWordListener(threshold=ww_cfg["threshold"]) if ww_cfg["enabled"] else None
+    listener = (
+        WakeWordListener(threshold=ww_cfg["threshold"], silence_ms=ww_cfg.get("silence_ms", 700))
+        if ww_cfg["enabled"]
+        else None
+    )
 
     greeting = cfg["tts"].get("greeting", "Jarvis online. Say hey Jarvis to talk to me.")
 
     if listener:
         speaker.say(greeting)
         print("Listening for the wake word... (Ctrl+C to quit)")
-        loop = True
-        while loop:
+        while True:
             try:
                 audio = listener.listen()
-                user_text = transcriber.transcribe(audio, SAMPLE_RATE)
             except KeyboardInterrupt:
                 break
-            if not user_text:
-                continue
-            print(f"you      > {user_text}")
-            if user_text.lower() in {"exit", "goodbye", "stop"}:
-                speaker.say("Goodbye.")
-                break
+            print("[heard the wake word, listening to your question...]")
             try:
-                reply = client.chat(user_text, TOOLS_SPEC)
-            except Exception as exc:
-                reply = f"Problem: {exc}"
-            print(f"jarvis   > {reply}\n")
-            speaker.say(reply)
+                user_text = transcriber.transcribe(audio, SAMPLE_RATE)
+            except Exception:
+                traceback.print_exc()
+                continue
+            if not user_text:
+                print("[couldn't make out what you said]")
+                continue
+            try:
+                reply_loop(client, transcriber, speaker, user_text)
+            except KeyboardInterrupt:
+                break
+            except Exception:
+                traceback.print_exc()
     else:
         speaker.say("Jarvis online. Voice input is off, using push-to-talk.")
         print("Push-to-talk mode: press Enter, speak, press Enter. (Ctrl+C to quit)")
@@ -72,13 +100,12 @@ def main() -> None:
             user_text = transcriber.transcribe(audio, SAMPLE_RATE)
             if not user_text:
                 continue
-            print(f"you      > {user_text}")
             try:
-                reply = client.chat(user_text, TOOLS_SPEC)
-            except Exception as exc:
-                reply = f"Problem: {exc}"
-            print(f"jarvis   > {reply}\n")
-            speaker.say(reply)
+                reply_loop(client, transcriber, speaker, user_text)
+            except (KeyboardInterrupt, EOFError):
+                break
+            except Exception:
+                traceback.print_exc()
 
 
 if __name__ == "__main__":
