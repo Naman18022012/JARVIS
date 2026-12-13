@@ -57,7 +57,6 @@ def main() -> None:
             except (EOFError, KeyboardInterrupt):
                 break
             import sounddevice as sd
-            from .stt import SAMPLE_RATE
 
             import numpy as np
 
