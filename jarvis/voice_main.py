@@ -43,7 +43,7 @@ def main() -> None:
     client: LLMClient = build_client(cfg)
     print("Loading voice models (first run downloads them)...")
     transcriber = Transcriber(cfg["stt"]["model"])
-    speaker = Speaker(cfg["tts"]["voice"])
+    speaker = Speaker(cfg["tts"]["voice"], cfg["tts"].get("piper_voice", "en_US-amy-medium"))
     ww_cfg = cfg["wake_word"]
     listener = (
         WakeWordListener(threshold=ww_cfg["threshold"], silence_ms=ww_cfg.get("silence_ms", 700))

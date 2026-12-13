@@ -16,7 +16,8 @@ stt:
   sample_rate: 16000
 
 tts:
-  voice: en_US-amy-medium   # piper voice name
+  voice: en-GB-RyanNeural   # natural British male (Edge neural); piper used if offline
+  piper_voice: en_US-amy-medium
   greeting: "Welcome back, Mr. Stark. All systems are online."
 
 wake_word:
