@@ -54,10 +54,11 @@ class LLMClient:
                 args = fn.get("arguments")
                 if not isinstance(args, str):
                     args = json.dumps(args or {})
-                calls.append(
-                    {"id": call.get("id") or f"call_{i}", "type": "function",
-                     "function": {"name": fn.get("name"), "arguments": args}}
-                )
+                entry = {"id": call.get("id") or f"call_{i}", "type": "function",
+                         "function": {"name": fn.get("name"), "arguments": args}}
+                if call.get("extra_content") is not None:
+                    entry["extra_content"] = call["extra_content"]
+                calls.append(entry)
             clean["tool_calls"] = calls
         return clean
 
@@ -98,7 +99,7 @@ class LLMClient:
                     log.warning("%d from API, attempt %d/3", status, attempt + 1)
                     time.sleep(3 * (attempt + 1))
                     continue
-                raise RuntimeError(f"API error {status}: {exc.response.text[:200]}") from exc
+                raise RuntimeError(f"API error {status}: {exc.response.text[:800]}") from exc
             except httpx.HTTPError as exc:
                 last_error = RuntimeError(f"Network problem talking to Mistral: {exc}")
                 log.warning("network error, attempt %d/3", attempt + 1)
