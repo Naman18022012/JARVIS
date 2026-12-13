@@ -15,7 +15,7 @@ CHUNK_MS = 128
 class WakeWordListener:
     """Streams mic audio through openWakeWord; yields utterances after activation."""
 
-    def __init__(self, threshold: float = 0.5, silence_ms: int = 1200):
+    def __init__(self, threshold: float = 0.5, silence_ms: int = 700):
         from openwakeword.model import Model
 
         local = ROOT / "models" / "hey_jarvis_v0.1.onnx"

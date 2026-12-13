@@ -23,5 +23,5 @@ class Transcriber:
                 np.arange(len(audio)) / sample_rate,
                 audio,
             )
-        segments, _ = self.model.transcribe(audio, language="en")
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=1)
         return " ".join(segment.text.strip() for segment in segments).strip()
