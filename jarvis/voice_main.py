@@ -42,7 +42,7 @@ def main() -> None:
                 break
             try:
                 reply = client.chat(user_text, TOOLS_SPEC)
-            except RuntimeError as exc:
+            except Exception as exc:
                 reply = f"Problem: {exc}"
             print(f"jarvis   > {reply}\n")
             speaker.say(reply)
@@ -74,7 +74,7 @@ def main() -> None:
             print(f"you      > {user_text}")
             try:
                 reply = client.chat(user_text, TOOLS_SPEC)
-            except RuntimeError as exc:
+            except Exception as exc:
                 reply = f"Problem: {exc}"
             print(f"jarvis   > {reply}\n")
             speaker.say(reply)

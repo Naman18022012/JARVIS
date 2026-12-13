@@ -52,7 +52,13 @@ class LLMClient:
                 with httpx.Client(timeout=60) as client:
                     response = client.post(self.base_url, json=body, headers=headers)
                     response.raise_for_status()
-                    return response.json()
+                    try:
+                        return response.json()
+                    except ValueError:
+                        raise RuntimeError(
+                            f"API returned non-JSON data (status {response.status_code}): "
+                            f"{response.text[:200]}"
+                        )
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if status in (401, 403):
@@ -82,10 +88,14 @@ class LLMClient:
         from .tools import registry
 
         name = call["function"]["name"]
-        try:
-            args = json.loads(call["function"].get("arguments") or "{}")
-        except json.JSONDecodeError:
-            return f"Error: invalid JSON arguments for {name}"
+        raw = call["function"].get("arguments")
+        if isinstance(raw, dict):
+            args = raw
+        else:
+            try:
+                args = json.loads(raw) if raw and str(raw).strip() else {}
+            except (json.JSONDecodeError, TypeError):
+                return f"Error: could not parse arguments for {name}; ask the user to rephrase"
         handler = registry.get(name)
         if handler is None:
             return f"Error: unknown tool {name}"

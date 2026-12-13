@@ -66,7 +66,7 @@ def main() -> None:
             continue
         try:
             reply = client.chat(user_text, TOOLS_SPEC)
-        except RuntimeError as exc:
+        except Exception as exc:
             print(f"jarvis > [problem] {exc}\n")
             continue
         print(f"jarvis > {reply}\n")
