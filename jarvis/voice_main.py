@@ -3,7 +3,7 @@ import logging
 from .config import api_key, load_config
 from .llm import LLMClient
 from .main import build_client
-from .stt import Transcriber
+from .stt import SAMPLE_RATE, Transcriber
 from .tools import TOOLS_SPEC
 from .tts import Speaker
 from .wakeword import WakeWordListener
@@ -33,7 +33,7 @@ def main() -> None:
         while loop:
             try:
                 audio = listener.listen()
-                user_text = transcriber.transcribe(audio, listener.SAMPLE_RATE)
+                user_text = transcriber.transcribe(audio, SAMPLE_RATE)
             except KeyboardInterrupt:
                 break
             if not user_text:

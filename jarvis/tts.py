@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -23,7 +24,7 @@ class Speaker:
         with tempfile.TemporaryDirectory() as tmp:
             wav_path = Path(tmp) / "reply.wav"
             proc = subprocess.run(
-                ["piper", "--model", self._model_arg(), "--output_file", str(wav_path)],
+                [sys.executable, "-m", "piper", "--model", self._model_arg(), "--output_file", str(wav_path)],
                 input=text.encode(),
                 capture_output=True,
             )
