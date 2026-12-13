@@ -15,7 +15,9 @@ class WakeWordListener:
 
     def __init__(self, threshold: float = 0.5, silence_ms: int = 1200):
         from openwakeword.model import Model
+        from openwakeword.utils import download_models
 
+        download_models()
         self.model = Model(wakeword_models=["hey_jarvis_v0.1"], inference_framework="onnx")
         self.threshold = threshold
         self.silence_chunks = silence_ms // CHUNK_MS
