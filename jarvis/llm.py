@@ -77,7 +77,7 @@ class LLMClient:
                     log.warning("429 from Mistral, attempt %d/3", attempt + 1)
                     time.sleep(5 * (attempt + 1))
                     continue
-                raise RuntimeError(f"Mistral API error {status}: {exc.response.text[:200]}") from exc
+                raise RuntimeError(f"API error {status}: {exc.response.text[:200]}") from exc
             except httpx.HTTPError as exc:
                 last_error = RuntimeError(f"Network problem talking to Mistral: {exc}")
                 log.warning("network error, attempt %d/3", attempt + 1)
