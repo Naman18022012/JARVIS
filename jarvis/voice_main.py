@@ -2,6 +2,8 @@ import logging
 import time
 import traceback
 
+from .wakeword import wake_hit
+
 from .config import api_key, load_config
 from .llm import LLMClient
 from .main import build_client
@@ -21,8 +23,8 @@ log = logging.getLogger("jarvis.voice_main")
 def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, user_text: str, utterance_audio=None) -> None:
     print(f"you      > {user_text}")
     log.info("user: %s", user_text)
-    if user_text.lower() in {"exit", "goodbye", "stop"}:
-        speaker.say("Goodbye.")
+    if user_text.lower() in {"exit", "goodbye", "shut down", "power down"}:
+        speaker.say("Going offline. Goodbye, sir.")
         raise KeyboardInterrupt
     t0 = time.time()
     try:
@@ -51,23 +53,21 @@ def main() -> None:
     transcriber = Transcriber(cfg["stt"]["model"])
     ww_cfg = cfg["wake_word"]
     mic_device = cfg.get("mic", {}).get("device")
-    listener = (
-        WakeWordListener(threshold=ww_cfg["threshold"], silence_ms=ww_cfg.get("silence_ms", 700), device=mic_device)
-        if ww_cfg["enabled"]
-        else None
-    )
+    wake_phrase = ww_cfg.get("name", "hey jarvis")
+    followup = float(ww_cfg.get("followup_seconds", 20))
+    listener = WakeWordListener(silence_ms=ww_cfg.get("silence_ms", 700), device=mic_device) if ww_cfg["enabled"] else None
 
-    greeting = cfg["tts"].get("greeting", "Jarvis online. Say hey Jarvis to talk to me.")
+    greeting = cfg["tts"].get("greeting", "Jarvis online.")
 
     if listener:
         speaker.say(greeting)
-        print("Listening for the wake word... (Ctrl+C to quit)")
+        print(f"Sleeping. Say '{wake_phrase}' to wake me. (Ctrl+C to quit)")
+        awake_until = 0.0
         while True:
             try:
                 audio = listener.listen()
             except KeyboardInterrupt:
                 break
-            print("[heard the wake word, listening to your question...]")
             t0 = time.time()
             try:
                 user_text = transcriber.transcribe(audio, SAMPLE_RATE)
@@ -78,8 +78,22 @@ def main() -> None:
             if not user_text:
                 print("[couldn't make out what you said]")
                 continue
+            now = time.time()
+            awake = now < awake_until
+            remainder = wake_hit(user_text, wake_phrase)
+            if remainder is None and not awake:
+                print(f"[ignored (not awake): {user_text}]")
+                continue
+            if remainder == "":
+                awake_until = now + followup
+                if not awake:
+                    print("[awake... go ahead]")
+                    speaker.say("Yes, sir?")
+                continue
+            command = remainder if remainder is not None else user_text
+            awake_until = time.time() + followup
             try:
-                reply_loop(client, transcriber, speaker, user_text)
+                reply_loop(client, transcriber, speaker, command)
             except KeyboardInterrupt:
                 break
             except Exception:

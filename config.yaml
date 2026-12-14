@@ -24,7 +24,8 @@ tts:
 
 wake_word:
   enabled: true
-  name: hey jarvis
+  name: wake up
+  followup_seconds: 20   # after waking, talk freely for this long before he sleeps again
   threshold: 0.5
 
 tools:
