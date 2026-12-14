@@ -19,6 +19,12 @@ logging.basicConfig(
 )
 log = logging.getLogger("jarvis.voice_main")
 
+HALLUCINATIONS = {"you", "thank you", "thanks for watching", "bye", "okay", "ok", "um", "uh", "hmm", "."}
+
+
+def is_hallucination(text: str) -> bool:
+    return text.lower().strip(" .!?,") in HALLUCINATIONS
+
 
 def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, user_text: str, utterance_audio=None) -> None:
     print(f"you      > {user_text}")
@@ -87,7 +93,12 @@ def main() -> None:
             if not user_text:
                 dur = len(audio) / SAMPLE_RATE
                 peak = float(abs(audio).max()) if len(audio) else 0.0
-                print(f"[heard {dur:.1f}s of audio, peak {peak:.3f}, but couldn't transcribe - speak up or get closer]")
+                if dur >= 9.5 and peak > 0.2:
+                    print("[heard mostly loud background noise - pause the music to talk to me]")
+                else:
+                    print(f"[heard {dur:.1f}s of audio, peak {peak:.3f}, but couldn't transcribe - speak up or get closer]")
+                continue
+            if is_hallucination(user_text):
                 continue
             now = time.time()
             awake = now < awake_until

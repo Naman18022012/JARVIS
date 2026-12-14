@@ -128,7 +128,7 @@ class WakeWordListener:
 
         try:
             with sd.InputStream(device=device, samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback):
-                max_chunks = SAMPLE_RATE * 15 // (SAMPLE_RATE * CHUNK_MS // 1000)
+                max_chunks = SAMPLE_RATE * 10 // (SAMPLE_RATE * CHUNK_MS // 1000)
                 ticks = 0
                 while state[0] == "idle" and not dead[0]:
                     sd.sleep(CHUNK_MS)
