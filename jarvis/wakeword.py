@@ -92,6 +92,9 @@ class WakeWordListener:
         silent = [0]
         dead = [False]
         quiet = [0]
+        floor = [0.005]
+        self._level = 0.0
+        self._threshold = 0.012
         max_quiet = int(5000 / CHUNK_MS)
         self.ring.clear()
 
@@ -99,6 +102,10 @@ class WakeWordListener:
             chunk = indata[:, 0]
             peak = float(np.abs(chunk).max())
             if state[0] == "idle":
+                self._level = peak
+                if peak < floor[0] * 2:
+                    floor[0] = 0.8 * floor[0] + 0.2 * peak + 1e-4
+                self._threshold = min(0.15, max(0.012, floor[0] * 4))
                 self.ring.append(chunk)
                 if peak < 0.001:
                     quiet[0] += 1
@@ -107,14 +114,14 @@ class WakeWordListener:
                 if quiet[0] >= max_quiet:
                     dead[0] = True
                     return
-                if peak >= 0.02:
+                if peak >= self._threshold:
                     state[0] = "speaking"
                     buffer.extend(self.ring)
                     self.ring.clear()
                     buffer.append(chunk)
             elif state[0] == "speaking":
                 buffer.append(chunk)
-                if peak < 0.006:
+                if peak < max(0.004, floor[0] * 2):
                     silent[0] += 1
                 else:
                     silent[0] = 0
@@ -127,10 +134,14 @@ class WakeWordListener:
                     sd.sleep(CHUNK_MS)
                     ticks += 1
                     if ticks % 10 == 0:
-                        print("\r[listening... speak when ready]  ", end="", flush=True)
+                        print(
+                            f"\r[listening... level {self._level:.3f} / speech at {self._threshold:.3f}]  ",
+                            end="",
+                            flush=True,
+                        )
                 if dead[0]:
                     return None
-                print("\r" + " " * 40 + "\r", end="", flush=True)
+                print(f"\r[speech detected, level {self._level:.3f}]" + " " * 20)
                 while silent[0] < self.silence_chunks and len(buffer) < max_chunks:
                     sd.sleep(CHUNK_MS)
         except Exception as exc:
