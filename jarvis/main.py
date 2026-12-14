@@ -23,22 +23,28 @@ BANNER = """
 """
 
 
-def build_client(cfg: dict) -> LLMClient:
+def build_client(cfg: dict, speaker=None) -> LLMClient:
     global registry
     registry.clear()
+    llm_cfg = cfg["llm"]
+    os.environ.setdefault("JARVIS_LLM_PROVIDER", llm_cfg["provider"])
+    from .config import api_key
+
+    key = api_key()
     registry.update(
         make_registry(
             cfg["tools"]["allowed_root"],
             cfg["tools"].get("blocked_commands", []),
             memory_path=ROOT / "memory.txt",
+            api_key=key,
+            base_url=llm_cfg["base_url"],
+            model=llm_cfg["model"],
+            speaker=speaker,
         )
     )
-    llm_cfg = cfg["llm"]
-    os.environ.setdefault("JARVIS_LLM_PROVIDER", llm_cfg["provider"])
-    from .config import api_key
 
     return LLMClient(
-        api_key(),
+        key,
         llm_cfg["model"],
         base_url=llm_cfg["base_url"],
         system_prompt_fn=build_system_prompt,

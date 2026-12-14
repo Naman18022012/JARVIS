@@ -1,8 +1,11 @@
+import base64
+import io
 import json
 import logging
 import os
 import shlex
 import subprocess
+import threading
 import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -48,6 +51,46 @@ TOOLS_SPEC = [
                 "type": "object",
                 "properties": {"percent": {"type": "integer", "description": "0 to 100"}},
                 "required": ["percent"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "take_screenshot",
+            "description": "Capture the user's screen and answer a question about what is visible on it.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "What to look for or explain about the screen. Empty = describe the screen.",
+                    }
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "system_stats",
+            "description": "Report CPU, RAM, disk and network usage of this computer.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_reminder",
+            "description": "Set a reminder that will be spoken out loud after the given number of minutes.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "minutes": {"type": "number", "description": "Minutes from now (0.1 to 1440)."},
+                    "text": {"type": "string", "description": "What to remind the user about."},
+                },
+                "required": ["minutes", "text"],
             },
         },
     },
@@ -152,7 +195,15 @@ def _expand_within_root(path: str, allowed_root: Path) -> Path:
     return candidate
 
 
-def make_registry(allowed_root: str, blocked_commands: list[str], memory_path: Path | None = None) -> dict:
+def make_registry(
+    allowed_root: str,
+    blocked_commands: list[str],
+    memory_path: Path | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    model: str | None = None,
+    speaker=None,
+) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
 
@@ -230,6 +281,78 @@ def make_registry(allowed_root: str, blocked_commands: list[str], memory_path: P
             tag.decompose()
         return " ".join(soup.get_text().split())[:4000]
 
+    def take_screenshot(question: str) -> str:
+        import pyautogui
+
+        if not api_key or not base_url or not model:
+            raise ToolError("Vision is not configured (missing API key/base URL/model)")
+        img = pyautogui.screenshot().convert("RGB")
+        img.thumbnail((1280, 1280))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=70)
+        b64 = base64.b64encode(buf.getvalue()).decode()
+        body = {
+            "model": model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": question.strip() or "Describe concisely what is on this computer screen.",
+                        },
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ],
+                }
+            ],
+        }
+        headers = {"Authorization": f"Bearer {api_key}"}
+        with httpx.Client(timeout=60) as client:
+            response = client.post(base_url, json=body, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+        text = data["choices"][0]["message"].get("content") or ""
+        if not text.strip():
+            raise ToolError("Vision returned an empty answer")
+        return text
+
+    def system_stats() -> str:
+        import psutil
+
+        cpu = psutil.cpu_percent(interval=0.5)
+        mem = psutil.virtual_memory()
+        disk = psutil.disk_usage(os.path.expanduser("~")[:3] if os.name == "nt" else "/")
+        net = psutil.net_io_counters()
+        return (
+            f"CPU: {cpu}% used. "
+            f"RAM: {mem.percent}% used ({mem.available / 1e9:.1f} GB available). "
+            f"Disk (C:): {disk.percent}% used ({disk.free / 1e9:.1f} GB free). "
+            f"Network since boot: sent {net.bytes_sent / 1e9:.2f} GB, received {net.bytes_recv / 1e9:.2f} GB."
+        )
+
+    def set_reminder(minutes: float, text: str) -> str:
+        if not (0.1 <= minutes <= 24 * 60):
+            raise ToolError("minutes must be between 0.1 and 1440")
+        text = text.strip()
+        if not text:
+            raise ToolError("reminder text is empty")
+
+        def fire():
+            msg = f"Reminder: {text}"
+            print(f"\n[reminder] {text}")
+            log.info("reminder fired: %s", text)
+            if speaker is not None:
+                try:
+                    speaker.say(msg)
+                except Exception:
+                    log.exception("reminder speech failed")
+
+        timer = threading.Timer(minutes * 60, fire)
+        timer.daemon = True
+        timer.start()
+        log.info("reminder set: %s in %s minutes", text, minutes)
+        return f"Reminder set for {minutes:g} minutes from now."
+
     return {
         "list_files": list_files,
         "read_file": read_file,
@@ -242,6 +365,9 @@ def make_registry(allowed_root: str, blocked_commands: list[str], memory_path: P
         "prev_track": prev_track,
         "volume_set": volume_set,
         "remember": remember,
+        "take_screenshot": take_screenshot,
+        "system_stats": system_stats,
+        "set_reminder": set_reminder,
     }
 
 

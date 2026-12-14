@@ -45,10 +45,10 @@ def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, us
 
 def main() -> None:
     cfg = load_config()
-    client: LLMClient = build_client(cfg)
     print("Loading voice models (first run downloads them)...")
-    transcriber = Transcriber(cfg["stt"]["model"])
     speaker = Speaker(cfg["tts"]["voice"], cfg["tts"].get("piper_voice", "en_US-amy-medium"))
+    client: LLMClient = build_client(cfg, speaker=speaker)
+    transcriber = Transcriber(cfg["stt"]["model"])
     ww_cfg = cfg["wake_word"]
     mic_device = cfg.get("mic", {}).get("device")
     listener = (
