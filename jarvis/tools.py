@@ -203,6 +203,7 @@ def make_registry(
     base_url: str | None = None,
     model: str | None = None,
     speaker=None,
+    vision_enabled: bool = False,
 ) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
@@ -353,7 +354,7 @@ def make_registry(
         log.info("reminder set: %s in %s minutes", text, minutes)
         return f"Reminder set for {minutes:g} minutes from now."
 
-    return {
+    tools = {
         "list_files": list_files,
         "read_file": read_file,
         "write_file": write_file,
@@ -365,10 +366,17 @@ def make_registry(
         "prev_track": prev_track,
         "volume_set": volume_set,
         "remember": remember,
-        "take_screenshot": take_screenshot,
         "system_stats": system_stats,
         "set_reminder": set_reminder,
     }
+    if vision_enabled:
+        tools["take_screenshot"] = take_screenshot
+    return tools
 
 
 registry: dict = {}
+
+
+def available_spec() -> list[dict]:
+    """TOOLS_SPEC filtered down to tools actually registered right now."""
+    return [t for t in TOOLS_SPEC if t["function"]["name"] in registry]

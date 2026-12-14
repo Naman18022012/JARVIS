@@ -6,7 +6,7 @@ from .config import api_key, load_config
 from .llm import LLMClient
 from .main import build_client
 from .stt import SAMPLE_RATE, Transcriber
-from .tools import TOOLS_SPEC
+from .tools import available_spec
 from .tts import Speaker
 from .wakeword import WakeWordListener
 
@@ -26,7 +26,7 @@ def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, us
         raise KeyboardInterrupt
     t0 = time.time()
     try:
-        reply = client.chat(user_text, TOOLS_SPEC)
+        reply = client.chat(user_text, available_spec())
     except Exception:
         traceback.print_exc()
         reply = "Problem: something went wrong talking to my brain. Check the console."

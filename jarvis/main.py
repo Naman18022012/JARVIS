@@ -4,7 +4,7 @@ import os
 from .config import ROOT, load_config
 from .llm import LLMClient
 from .persona import build_system_prompt
-from .tools import TOOLS_SPEC, registry, make_registry
+from .tools import available_spec, registry, make_registry
 
 logging.basicConfig(
     filename="jarvis.log",
@@ -40,6 +40,7 @@ def build_client(cfg: dict, speaker=None) -> LLMClient:
             base_url=llm_cfg["base_url"],
             model=llm_cfg["model"],
             speaker=speaker,
+            vision_enabled=cfg["tools"].get("vision", False),
         )
     )
 
@@ -72,7 +73,7 @@ def main() -> None:
             print("Memory cleared.")
             continue
         try:
-            reply = client.chat(user_text, TOOLS_SPEC)
+            reply = client.chat(user_text, available_spec())
         except Exception as exc:
             print(f"jarvis > [problem] {exc}\n")
             continue
