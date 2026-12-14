@@ -25,11 +25,17 @@ def wake_hit(text: str, phrase: str) -> str | None:
         return None
     sizes = sorted({s for s in (len(ptokens) - 1, len(ptokens), len(ptokens) + 1) if s >= 1}, reverse=True)
     for size in sizes:
+        if size == len(ptokens):
+            min_ratio = 0.72
+        elif size > len(ptokens):
+            min_ratio = 0.9
+        else:
+            min_ratio = 0.8
         for i in range(max(0, len(tokens) - size + 1)):
             window = "".join(tokens[i : i + size])
             if not window:
                 continue
-            if difflib.SequenceMatcher(None, window, target).ratio() >= 0.72:
+            if difflib.SequenceMatcher(None, window, target).ratio() >= min_ratio:
                 return " ".join(tokens[i + size :])
     return None
 
