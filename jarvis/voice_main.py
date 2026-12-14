@@ -2,7 +2,7 @@ import logging
 import time
 import traceback
 
-from .wakeword import wake_hit
+from .wakeword import find_device_by_name, wake_hit
 
 from .config import api_key, load_config
 from .llm import LLMClient
@@ -52,7 +52,16 @@ def main() -> None:
     client: LLMClient = build_client(cfg, speaker=speaker)
     transcriber = Transcriber(cfg["stt"]["model"])
     ww_cfg = cfg["wake_word"]
-    mic_device = cfg.get("mic", {}).get("device")
+    mic_cfg = cfg.get("mic", {})
+    mic_device = mic_cfg.get("device")
+    if mic_cfg.get("name"):
+        named = find_device_by_name(mic_cfg["name"])
+        if named is not None:
+            mic_device = named
+            print(f"Using your saved mic: {mic_cfg['name']}")
+        else:
+            print(f"Saved mic '{mic_cfg['name']}' not found right now; using system default.")
+            mic_device = None
     wake_phrase = ww_cfg.get("name", "hey jarvis")
     followup = float(ww_cfg.get("followup_seconds", 20))
     listener = WakeWordListener(silence_ms=ww_cfg.get("silence_ms", 700), device=mic_device) if ww_cfg["enabled"] else None
@@ -111,7 +120,7 @@ def main() -> None:
             import numpy as np
 
             frames = []
-            stream = sd.InputStream(device=cfg.get("mic", {}).get("device"), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
+            stream = sd.InputStream(device=mic_device, samplerate=SAMPLE_RATE, channels=1, dtype="float32")
             with stream:
                 while stream.active:
                     data, _ = stream.read(SAMPLE_RATE // 10)

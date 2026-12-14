@@ -25,32 +25,38 @@ def _peak_on_device(index: int, seconds: float, live: bool) -> float | None:
 
 
 def _save_device(index: int) -> None:
+    import sounddevice as sd
+
+    device_name = sd.query_devices(index)["name"]
     cfg_path = Path("config.yaml")
     text = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
-    lines = text.splitlines()
-    out, replaced, in_mic = [], False, False
-    for line in lines:
+    out, mic_pos, seen_device, seen_name = [], None, False, False
+    for line in text.splitlines():
         if line.startswith("mic:"):
-            in_mic = True
+            mic_pos = len(out)
             out.append(line)
             continue
-        if in_mic and line.strip().startswith("device:"):
+        if mic_pos is not None and line.strip().startswith("device:"):
             out.append(f"  device: {index}")
-            replaced = True
+            seen_device = True
             continue
-        if in_mic and line and not line[0].isspace():
-            if not replaced:
-                out.append(f"  device: {index}")
-                replaced = True
-            in_mic = False
+        if mic_pos is not None and line.strip().startswith("name:"):
+            out.append(f"  name: {device_name}")
+            seen_name = True
+            continue
         out.append(line)
-    if in_mic and not replaced:
-        out.append(f"  device: {index}")
-        replaced = True
-    if not replaced:
-        out.extend(["mic:", f"  device: {index}"])
+    if mic_pos is None:
+        out.extend(["mic:", f"  device: {index}", f"  name: {device_name}"])
+    else:
+        additions = []
+        if not seen_device:
+            additions.append(f"  device: {index}")
+        if not seen_name:
+            additions.append(f"  name: {device_name}")
+        for offset, item in enumerate(additions):
+            out.insert(mic_pos + 1 + offset, item)
     cfg_path.write_text("\n".join(out) + "\n", encoding="utf-8")
-    print(f"Saved. Jarvis will now always use mic [{index}].")
+    print(f"Saved. Jarvis will now always use mic [{index}]: {device_name}")
 
 
 def main() -> None:

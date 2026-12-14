@@ -12,6 +12,31 @@ SAMPLE_RATE = 16000
 CHUNK_MS = 128
 
 
+def input_devices() -> list[tuple[int, str]]:
+    return [
+        (i, sd.query_devices(i)["name"])
+        for i in range(len(sd.query_devices()))
+        if sd.query_devices(i)["max_input_channels"] > 0
+    ]
+
+
+def find_device_by_name(name: str) -> int | None:
+    """Find an input device by (fuzzy) name, since Windows renumbers devices on replug."""
+    want = name.lower().strip()
+    exact = [i for i, n in input_devices() if n.lower() == want]
+    if exact:
+        return exact[0]
+    partial = [i for i, n in input_devices() if want in n.lower() or n.lower() in want]
+    if partial:
+        return partial[0]
+    best, best_ratio = None, 0.0
+    for i, n in input_devices():
+        ratio = difflib.SequenceMatcher(None, n.lower(), want).ratio()
+        if ratio > best_ratio:
+            best, best_ratio = i, ratio
+    return best if best_ratio >= 0.6 else None
+
+
 def wake_hit(text: str, phrase: str) -> str | None:
     """Fuzzy-match the wake phrase in transcribed text.
 
