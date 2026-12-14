@@ -23,5 +23,10 @@ class Transcriber:
                 np.arange(len(audio)) / sample_rate,
                 audio,
             )
-        segments, _ = self.model.transcribe(audio, language="en", beam_size=1)
+        peak = float(np.abs(audio).max()) if len(audio) else 0.0
+        if 0.0005 < peak < 0.25:
+            audio = audio * (0.7 / peak)
+        segments, _ = self.model.transcribe(
+            audio, language="en", beam_size=1, condition_on_previous_text=False
+        )
         return " ".join(segment.text.strip() for segment in segments).strip()

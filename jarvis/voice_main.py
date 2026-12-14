@@ -85,7 +85,9 @@ def main() -> None:
                 continue
             print(f"[ears: {time.time() - t0:.1f}s]")
             if not user_text:
-                print("[couldn't make out what you said]")
+                dur = len(audio) / SAMPLE_RATE
+                peak = float(abs(audio).max()) if len(audio) else 0.0
+                print(f"[heard {dur:.1f}s of audio, peak {peak:.3f}, but couldn't transcribe - speak up or get closer]")
                 continue
             now = time.time()
             awake = now < awake_until
