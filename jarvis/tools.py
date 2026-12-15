@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 import threading
 import webbrowser
@@ -311,6 +312,58 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "close_app",
+            "description": "Close an application by name, e.g. 'chrome' or 'notepad'. Refuses to close system processes.",
+            "parameters": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_screenshot",
+            "description": "Capture the screen and save it as a PNG in the Pictures folder.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_files",
+            "description": "Find files whose NAME contains the given text, searching the user's home folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {"pattern": {"type": "string", "description": "e.g. 'resume', 'notes', 'photo'"}},
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_pdf",
+            "description": "Extract the text of a PDF file (first 20 pages).",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Path relative to home is fine"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_internet",
+            "description": "Check whether the internet connection is working and its latency.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -393,8 +446,101 @@ def make_registry(
         parts = shlex.split(target)
         if parts and parts[0].lower() in blocked:
             raise ToolError(f"Command is blocked: {parts[0]}")
-        subprocess.Popen(["xdg-open", target] if not parts else parts)
+        exe = shutil.which(parts[0]) if parts else None
+        if exe:
+            subprocess.Popen([exe, *parts[1:]])
+            return f"Launched {target}"
+        if os.name == "nt":
+            try:
+                os.startfile(target)  # folders, files, registered apps
+                return f"Opened {target}"
+            except OSError as exc:
+                raise ToolError(f"Couldn't open {target!r}: {exc}")
+        subprocess.Popen(["xdg-open", target])
         return f"Launched {target}"
+
+    def close_app(name: str) -> str:
+        """Close an application by name (e.g. 'chrome', 'notepad')."""
+        import psutil
+
+        target = name.strip().lower()
+        if not target:
+            raise ToolError("App name is empty")
+        protected = {
+            "python", "pythonw", "jarvis", "explorer", "winlogon", "csrss",
+            "smss", "services", "lsass", "system", "svchost", "dwm",
+            "wininit", "fontdrvhost", "taskhostw",
+        }
+        if any(p == target or p in target for p in protected):
+            raise ToolError(f"Refusing to close protected process: {target}")
+        killed, errors = [], 0
+        for proc in psutil.process_iter(["pid", "name"]):
+            pname = (proc.info["name"] or "").lower()
+            if target in pname and proc.info["pid"] != os.getpid():
+                try:
+                    proc.terminate()
+                    killed.append(pname)
+                except Exception:
+                    errors += 1
+        if not killed and not errors:
+            return f"No running app matches {name!r}."
+        msg = f"Closed {len(killed)} process(es) matching {name!r}."
+        if errors:
+            msg += f" ({errors} needed admin rights and were skipped.)"
+        return msg
+
+    def save_screenshot() -> str:
+        """Save a screenshot PNG to the Pictures folder (no analysis)."""
+        import datetime as _dt
+
+        import pyautogui
+
+        pics = Path.home() / "Pictures"
+        pics.mkdir(exist_ok=True)
+        path = pics / f"JarvisScreenshot_{_dt.datetime.now():%Y%m%d_%H%M%S}.png"
+        pyautogui.screenshot().save(str(path))
+        return f"Screenshot saved to {path}"
+
+    def search_files(pattern: str) -> str:
+        """Search file NAMES under the allowed root (e.g. 'resume', 'notes')."""
+        needle = pattern.strip().lower().replace("*", "")
+        if not needle:
+            raise ToolError("Search pattern is empty")
+        skip_dirs = {"appdata", "node_modules", "__pycache__", ".git", "cache", "$recycle.bin", "windows"}
+        hits = []
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.lower().startswith((".", "$")) and d.lower() not in skip_dirs][:60]
+            for f in files:
+                if needle in f.lower():
+                    hits.append(os.path.join(dirpath, f))
+                    if len(hits) >= 20:
+                        return "\n".join(hits) + "\n(stopped at 20 matches)"
+        return "\n".join(hits) or f"No files matching {pattern!r} found under {root}."
+
+    def read_pdf(path: str) -> str:
+        """Extract text from a PDF file (first 20 pages)."""
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            raise ToolError("PDF support not installed. Run: pip install pypdf")
+        target = _expand_within_root(path, root)
+        if not target.is_file():
+            raise ToolError(f"Not a file: {target}")
+        reader = PdfReader(str(target))
+        text = "\n".join((page.extract_text() or "") for page in reader.pages[:20])
+        return text[:4000] or "(no extractable text in this PDF)"
+
+    def check_internet() -> str:
+        """Check whether the internet is reachable and how fast."""
+        import time as _time
+
+        try:
+            t0 = _time.time()
+            r = httpx.head("https://www.google.com", timeout=5, follow_redirects=True)
+            ms = (_time.time() - t0) * 1000
+            return f"Internet is up (HTTP {r.status_code}, {ms:.0f} ms)."
+        except Exception:
+            return "Internet appears to be DOWN, sir."
 
     def web_search(query: str) -> str:
         headers = {
@@ -731,6 +877,11 @@ def make_registry(
         "lock_screen": lock_screen,
         "copy_to_clipboard": copy_to_clipboard,
         "read_clipboard": read_clipboard,
+        "close_app": close_app,
+        "save_screenshot": save_screenshot,
+        "search_files": search_files,
+        "read_pdf": read_pdf,
+        "check_internet": check_internet,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot

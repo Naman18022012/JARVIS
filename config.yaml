@@ -30,7 +30,7 @@ wake_word:
 
 tools:
   allowed_root: "~"         # file tools are jailed under this directory
-  vision: false             # screen-reading is OFF; set true only if you want it
+  vision: true              # screen-reading ON ("Jarvis, what am I looking at?"); set false to disable
   blocked_commands:         # never callable, even indirectly
     - rm
     - mkfs
