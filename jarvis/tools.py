@@ -196,6 +196,78 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "wikipedia_summary",
+            "description": "Get a short encyclopedic summary of a person, place, company, or thing from Wikipedia.",
+            "parameters": {
+                "type": "object",
+                "properties": {"topic": {"type": "string", "description": "e.g. 'Tony Stark', 'Mumbai', 'ISRO'"}},
+                "required": ["topic"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_definition",
+            "description": "Get dictionary definitions of an English word.",
+            "parameters": {
+                "type": "object",
+                "properties": {"word": {"type": "string"}},
+                "required": ["word"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "convert_currency",
+            "description": "Convert an amount between currencies at live rates (use ISO codes like USD, INR, EUR).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "amount": {"type": "number"},
+                    "from_currency": {"type": "string"},
+                    "to_currency": {"type": "string"},
+                },
+                "required": ["amount", "from_currency", "to_currency"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "battery_status",
+            "description": "Report laptop battery percentage, charging state and time remaining.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_brightness",
+            "description": "Set the display brightness to a percentage (0-100).",
+            "parameters": {
+                "type": "object",
+                "properties": {"percent": {"type": "integer", "description": "0 to 100"}},
+                "required": ["percent"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "type_text",
+            "description": "Type the given text into the currently focused window, as if typed on the keyboard. Waits 1.5s so the user can focus the window first.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -428,6 +500,81 @@ def make_registry(
         webbrowser.open(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
         return f"Opened YouTube search for {query!r}. Tell me to play/pause or skip once it's playing."
 
+    def wikipedia_summary(topic: str) -> str:
+        """Short summary of a person/place/thing from Wikipedia (free)."""
+        title = quote_plus(topic.strip().replace(" ", "_"))
+        with httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as client:
+            r = client.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{title}")
+            r.raise_for_status()
+            d = r.json()
+        if d.get("type") == "disambiguation":
+            return f"{d.get('title', topic)} is ambiguous - tell me which one you mean. {d.get('extract', '')[:400]}"
+        extract = d.get("extract") or ""
+        if not extract:
+            raise ToolError(f"No Wikipedia article found for {topic!r}")
+        return f"{d.get('title', topic)}: {extract[:900]}"
+
+    def get_definition(word: str) -> str:
+        """Dictionary definition(s) of an English word (free dictionaryapi.dev)."""
+        with httpx.Client(timeout=20, follow_redirects=True) as client:
+            r = client.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{quote_plus(word.strip())}")
+            if r.status_code == 404:
+                return f"No dictionary entry found for {word!r}."
+            r.raise_for_status()
+            entries = r.json()
+        out = []
+        for entry in entries[:2]:
+            for meaning in entry.get("meanings", [])[:2]:
+                for definition in meaning.get("definitions", [])[:2]:
+                    out.append(f"{word} ({meaning.get('partOfSpeech', '?')}): {definition.get('definition', '')}")
+        return "\n".join(out[:4]) or f"No definition found for {word!r}."
+
+    def convert_currency(amount: float, from_currency: str, to_currency: str) -> str:
+        """Live currency conversion via open.er-api.com (free, no key)."""
+        base = from_currency.strip().upper()[:3]
+        target = to_currency.strip().upper()[:3]
+        with httpx.Client(timeout=20, follow_redirects=True) as client:
+            r = client.get(f"https://open.er-api.com/v6/latest/{base}")
+            r.raise_for_status()
+            d = r.json()
+        rate = (d.get("rates") or {}).get(target)
+        if not rate:
+            raise ToolError(f"Unknown currency code: {from_currency!r} or {to_currency!r} (use codes like USD, INR, EUR)")
+        return f"{amount:g} {base} = {amount * rate:,.2f} {target} (rate {rate:,.4f})"
+
+    def battery_status() -> str:
+        """Laptop battery percentage and charging state."""
+        import psutil
+
+        battery = psutil.sensors_battery()
+        if battery is None:
+            return "No battery detected - this machine runs on mains power."
+        state = "charging" if battery.power_plugged else "on battery"
+        secs = battery.secsleft if battery.secsleft and battery.secsleft > 0 else None
+        time_left = f", about {secs // 3600}h {(secs % 3600) // 60:02d}m left" if secs else ""
+        return f"Battery at {battery.percent:.0f}%, {state}{time_left}."
+
+    def set_brightness(percent: int) -> str:
+        """Set the display brightness (0-100)."""
+        if not (0 <= percent <= 100):
+            raise ToolError("Brightness must be 0-100")
+        try:
+            import screen_brightness_control as sbc
+        except ImportError:
+            raise ToolError("Brightness control not installed. Run: pip install screen-brightness-control")
+        sbc.set_brightness(percent)
+        return f"Brightness set to {percent}%."
+
+    def type_text(text: str) -> str:
+        """Type text into whatever window is focused (as if typed on the keyboard)."""
+        import time as _time
+
+        import pyautogui
+
+        _time.sleep(1.5)  # give the user a moment to focus the right window
+        pyautogui.typewrite(text, interval=0.02)
+        return f"Typed {len(text)} characters into the focused window."
+
     def set_reminder(minutes: float, text: str) -> str:
         if not (0.1 <= minutes <= 24 * 60):
             raise ToolError("minutes must be between 0.1 and 1440")
@@ -468,6 +615,12 @@ def make_registry(
         "get_weather": get_weather,
         "get_news": get_news,
         "play_on_youtube": play_on_youtube,
+        "wikipedia_summary": wikipedia_summary,
+        "get_definition": get_definition,
+        "convert_currency": convert_currency,
+        "battery_status": battery_status,
+        "set_brightness": set_brightness,
+        "type_text": type_text,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
