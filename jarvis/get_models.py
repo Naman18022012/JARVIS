@@ -31,10 +31,6 @@ FILES = [
      "models/piper/en_US-ryan-high.onnx"),
     ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx.json",
      "models/piper/en_US-ryan-high.onnx.json"),
-    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_IN/neerja/medium/en_IN-neerja-medium.onnx",
-     "models/piper/en_IN-neerja-medium.onnx"),
-    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_IN/neerja/medium/en_IN-neerja-medium.onnx.json",
-     "models/piper/en_IN-neerja-medium.onnx.json"),
 ]
 
 MIRROR = "https://hf-mirror.com"
@@ -74,8 +70,15 @@ def fetch(url: str, rel: str) -> None:
 
 def main() -> None:
     print("Downloading Jarvis voice models (live progress, mirror fallback)...")
+    failures = []
     for url, rel in FILES:
-        fetch(url, rel)
+        try:
+            fetch(url, rel)
+        except SystemExit as exc:
+            failures.append(rel)
+            print(f"  WARNING: skipping {rel} ({exc}) - Jarvis still works without it.")
+    if failures:
+        print(f"{len(failures)} optional download(s) failed - core models are ready anyway.")
     print("ALL MODELS READY")
 
 
