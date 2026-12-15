@@ -2,7 +2,7 @@ import logging
 import time
 import traceback
 
-from .wakeword import find_device_by_name, wake_hit
+from .wakeword import WakeWordListener, find_device_by_name
 
 from .config import api_key, load_config
 from .llm import LLMClient
@@ -69,20 +69,27 @@ def main() -> None:
             print(f"Saved mic '{mic_cfg['name']}' not found right now; using system default.")
             mic_device = None
     wake_phrase = ww_cfg.get("name", "hey jarvis")
-    followup = float(ww_cfg.get("followup_seconds", 20))
-    listener = WakeWordListener(silence_ms=ww_cfg.get("silence_ms", 700), device=mic_device) if ww_cfg["enabled"] else None
+    listener = (
+        WakeWordListener(
+            threshold=ww_cfg.get("threshold", 0.5),
+            silence_ms=ww_cfg.get("silence_ms", 700),
+            device=mic_device,
+        )
+        if ww_cfg["enabled"]
+        else None
+    )
 
     greeting = cfg["tts"].get("greeting", "Jarvis online.")
 
     if listener:
         speaker.say(greeting)
-        print(f"Sleeping. Say '{wake_phrase}' to wake me. (Ctrl+C to quit)")
-        awake_until = 0.0
+        print(f"Listening for the wake word... (Ctrl+C to quit)")
         while True:
             try:
                 audio = listener.listen()
             except KeyboardInterrupt:
                 break
+            print("[heard the wake word, listening to your question...]")
             t0 = time.time()
             try:
                 user_text = transcriber.transcribe(audio, SAMPLE_RATE)
@@ -91,33 +98,12 @@ def main() -> None:
                 continue
             print(f"[ears: {time.time() - t0:.1f}s]")
             if not user_text:
-                dur = len(audio) / SAMPLE_RATE
-                peak = float(abs(audio).max()) if len(audio) else 0.0
-                if dur >= 9.5 and peak > 0.2:
-                    print("[heard mostly loud background noise - pause the music to talk to me]")
-                else:
-                    print(f"[heard {dur:.1f}s of audio, peak {peak:.3f}, but couldn't transcribe - speak up or get closer]")
+                print("[couldn't make out what you said]")
                 continue
             if is_hallucination(user_text):
                 continue
-            now = time.time()
-            awake = now < awake_until
-            remainder = wake_hit(user_text, wake_phrase)
-            if remainder is None and not awake:
-                print(f"[ignored - say '{wake_phrase}' first: {user_text}]")
-                continue
-            if remainder == "":
-                # Wake word alone: give a short window to speak the command
-                # (20s in every-time mode, otherwise the normal followup time).
-                awake_until = now + (followup if followup > 0 else 20.0)
-                if not awake:
-                    print("[awake... go ahead]")
-                    speaker.say("Yes, sir?")
-                continue
-            command = remainder if remainder is not None else user_text
-            awake_until = time.time() + followup
             try:
-                reply_loop(client, transcriber, speaker, command)
+                reply_loop(client, transcriber, speaker, user_text)
             except KeyboardInterrupt:
                 break
             except Exception:

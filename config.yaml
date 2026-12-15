@@ -24,10 +24,9 @@ tts:
 
 wake_word:
   enabled: true
-  name: hey              # <-- THE WAKE WORD. Change this one line to anything,
-                         #     e.g. name: jarvis  or  name: wake up
-  followup_seconds: 0    # 0 = every command must start with the wake word
-  threshold: 0.5
+  name: hey jarvis       # display only - the model listens for "hey jarvis"
+  threshold: 0.5         # lower to 0.4 if it misses you, raise to 0.6 if it false-triggers
+  silence_ms: 700
 
 tools:
   allowed_root: "~"         # file tools are jailed under this directory
