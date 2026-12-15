@@ -160,6 +160,42 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "get_weather",
+            "description": "Get current weather and today's forecast for a city or place.",
+            "parameters": {
+                "type": "object",
+                "properties": {"place": {"type": "string", "description": "City name, e.g. 'Delhi' or 'Mumbai'"}},
+                "required": ["place"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_news",
+            "description": "Get today's top news headlines, or headlines about a specific topic.",
+            "parameters": {
+                "type": "object",
+                "properties": {"topic": {"type": "string", "description": "Optional topic, e.g. 'cricket' or 'technology'. Empty = top stories."}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "play_on_youtube",
+            "description": "Open YouTube with search results for a song, artist or video so it can be played.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "What to search for, e.g. 'Imagine Dragons Believer'"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -331,6 +367,67 @@ def make_registry(
             f"Network since boot: sent {net.bytes_sent / 1e9:.2f} GB, received {net.bytes_recv / 1e9:.2f} GB."
         )
 
+    def get_weather(place: str) -> str:
+        """Current weather + today's forecast via open-meteo (free, no key)."""
+        codes = {
+            0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+            45: "Fog", 48: "Rime fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+            61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow",
+            75: "Heavy snow", 80: "Rain showers", 81: "Rain showers", 82: "Violent showers",
+            95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with hail",
+        }
+        with httpx.Client(timeout=20, follow_redirects=True) as client:
+            r = client.get("https://geocoding-api.open-meteo.com/v1/search", params={"name": place, "count": 1})
+            r.raise_for_status()
+            found = r.json().get("results")
+            if not found:
+                raise ToolError(f"Couldn't find a place called {place!r}")
+            g = found[0]
+            r2 = client.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": g["latitude"],
+                    "longitude": g["longitude"],
+                    "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
+                    "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                    "timezone": "auto",
+                },
+            )
+            r2.raise_for_status()
+            d = r2.json()
+        cur, daily = d["current"], d["daily"]
+        desc = codes.get(cur["weather_code"], "Changeable")
+        return (
+            f"Weather in {g['name']}, {g.get('country', '')}: {desc}, {cur['temperature_2m']:.0f}C "
+            f"(feels like {cur['apparent_temperature']:.0f}C), humidity {cur['relative_humidity_2m']}%, "
+            f"wind {cur['wind_speed_10m']} km/h. Today: {daily['temperature_2m_min'][0]:.0f} to "
+            f"{daily['temperature_2m_max'][0]:.0f}C, rain chance {daily['precipitation_probability_max'][0]}%."
+        )
+
+    def get_news(topic: str = "") -> str:
+        """Top headlines (or a topic) via Google News RSS (free, no key)."""
+        url = (
+            f"https://news.google.com/rss/search?q={quote_plus(topic)}"
+            if topic.strip()
+            else "https://news.google.com/rss"
+        )
+        url += "?hl=en-IN&gl=IN&ceid=IN:en"
+        with httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as client:
+            r = client.get(url)
+            r.raise_for_status()
+        soup = BeautifulSoup(r.text, "html.parser")
+        headlines = []
+        for item in soup.find_all("item")[:6]:
+            title = item.find("title")
+            if title:
+                headlines.append("- " + title.get_text(strip=True))
+        return "\n".join(headlines) or "No headlines found."
+
+    def play_on_youtube(query: str) -> str:
+        """Open YouTube search results for a song/video so the user can hit play."""
+        webbrowser.open(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
+        return f"Opened YouTube search for {query!r}. Tell me to play/pause or skip once it's playing."
+
     def set_reminder(minutes: float, text: str) -> str:
         if not (0.1 <= minutes <= 24 * 60):
             raise ToolError("minutes must be between 0.1 and 1440")
@@ -368,6 +465,9 @@ def make_registry(
         "remember": remember,
         "system_stats": system_stats,
         "set_reminder": set_reminder,
+        "get_weather": get_weather,
+        "get_news": get_news,
+        "play_on_youtube": play_on_youtube,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
