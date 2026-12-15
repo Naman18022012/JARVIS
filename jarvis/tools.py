@@ -268,6 +268,49 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "set_alarm",
+            "description": "Set an alarm for a clock time today or tomorrow. Spoken aloud when it fires.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "time_str": {"type": "string", "description": "24-hour clock time, e.g. '07:30' or '19:45'"},
+                    "label": {"type": "string", "description": "Optional: what the alarm is for"},
+                },
+                "required": ["time_str"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "lock_screen",
+            "description": "Lock the computer immediately (user unlocks with their PIN).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "copy_to_clipboard",
+            "description": "Copy given text to the system clipboard so the user can paste it anywhere.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_clipboard",
+            "description": "Read the text currently on the system clipboard.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -575,6 +618,69 @@ def make_registry(
         pyautogui.typewrite(text, interval=0.02)
         return f"Typed {len(text)} characters into the focused window."
 
+    def set_alarm(time_str: str, label: str = "") -> str:
+        """Set an alarm at a clock time (HH:MM, 24h). Spoken when it fires."""
+        import datetime as _dt
+
+        try:
+            hour, minute = [int(p) for p in time_str.strip().split(":")[:2]]
+        except (ValueError, IndexError):
+            raise ToolError("Time must look like '07:30' or '19:45' (24-hour clock)")
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            raise ToolError("Hour must be 0-23 and minute 0-59")
+        now = _dt.datetime.now()
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if target <= now:
+            target += _dt.timedelta(days=1)
+        delta_min = (target - now).total_seconds() / 60
+        text = label.strip() or f"It is {hour:02d}:{minute:02d}, sir."
+
+        def fire():
+            print(f"\n[alarm] {text}")
+            log.info("alarm fired: %s", text)
+            if speaker is not None:
+                try:
+                    speaker.say(f"Alarm, sir. {text}")
+                except Exception:
+                    log.exception("alarm speech failed")
+
+        timer = threading.Timer((target - now).total_seconds(), fire)
+        timer.daemon = True
+        timer.start()
+        log.info("alarm set for %02d:%02d", hour, minute)
+        return f"Alarm set for {hour:02d}:{minute:02d} ({delta_min:.0f} minutes from now)."
+
+    def lock_screen() -> str:
+        """Lock the computer (Windows). User unlocks with their PIN."""
+        if os.name != "nt":
+            raise ToolError("Locking the screen only works on Windows.")
+        import ctypes
+
+        ok = ctypes.windll.user32.LockWorkStation()
+        if not ok:
+            raise ToolError("Windows refused to lock the workstation")
+        return "Screen locked."
+
+    def copy_to_clipboard(text: str) -> str:
+        """Put text on the Windows clipboard."""
+        try:
+            import pyperclip
+        except ImportError:
+            raise ToolError("Clipboard not installed. Run: pip install pyperclip")
+        pyperclip.copy(text)
+        return f"Copied {len(text)} characters to the clipboard."
+
+    def read_clipboard() -> str:
+        """Read whatever text is currently on the clipboard."""
+        try:
+            import pyperclip
+        except ImportError:
+            raise ToolError("Clipboard not installed. Run: pip install pyperclip")
+        content = pyperclip.paste() or ""
+        if not content.strip():
+            return "The clipboard is empty."
+        return f"Clipboard contains: {content[:1000]}"
+
     def set_reminder(minutes: float, text: str) -> str:
         if not (0.1 <= minutes <= 24 * 60):
             raise ToolError("minutes must be between 0.1 and 1440")
@@ -621,6 +727,10 @@ def make_registry(
         "battery_status": battery_status,
         "set_brightness": set_brightness,
         "type_text": type_text,
+        "set_alarm": set_alarm,
+        "lock_screen": lock_screen,
+        "copy_to_clipboard": copy_to_clipboard,
+        "read_clipboard": read_clipboard,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
