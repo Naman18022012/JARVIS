@@ -24,8 +24,9 @@ tts:
 
 wake_word:
   enabled: true
-  name: wake up
-  followup_seconds: 60   # after waking, talk freely for this long before he sleeps again
+  name: hey              # <-- THE WAKE WORD. Change this one line to anything,
+                         #     e.g. name: jarvis  or  name: wake up
+  followup_seconds: 0    # 0 = every command must start with the wake word
   threshold: 0.5
 
 tools:

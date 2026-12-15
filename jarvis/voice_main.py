@@ -104,10 +104,12 @@ def main() -> None:
             awake = now < awake_until
             remainder = wake_hit(user_text, wake_phrase)
             if remainder is None and not awake:
-                print(f"[ignored (not awake): {user_text}]")
+                print(f"[ignored - say '{wake_phrase}' first: {user_text}]")
                 continue
             if remainder == "":
-                awake_until = now + followup
+                # Wake word alone: give a short window to speak the command
+                # (20s in every-time mode, otherwise the normal followup time).
+                awake_until = now + (followup if followup > 0 else 20.0)
                 if not awake:
                     print("[awake... go ahead]")
                     speaker.say("Yes, sir?")

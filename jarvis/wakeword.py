@@ -37,6 +37,16 @@ def find_device_by_name(name: str) -> int | None:
     return best if best_ratio >= 0.6 else None
 
 
+# Whisper mangles very short wake words ("hey" -> "a", "eh", "hay"); accept common
+# transcriptions of single-word wake phrases.
+SHORT_WORD_VARIANTS = {
+    "hey": {"a", "eh", "ay", "hay", "he", "ey", "haye", "fay", "kay"},
+    "hi": {"i", "a", "eh", "hey"},
+    "yo": {"you", "ya"},
+    "jarvis": {"jervis", "jarvic", "servis"},
+}
+
+
 def wake_hit(text: str, phrase: str) -> str | None:
     """Fuzzy-match the wake phrase in transcribed text.
 
@@ -48,6 +58,11 @@ def wake_hit(text: str, phrase: str) -> str | None:
     target = "".join(ptokens)
     if not tokens or not target:
         return None
+    targets = [target]
+    if len(ptokens) == 1 and len(tokens) == 1:
+        # A bare one-word utterance that whisper mangled ("hey" -> "a", "eh", "hay").
+        if tokens[0] in SHORT_WORD_VARIANTS.get(target, ()):
+            return ""
     sizes = sorted({s for s in (len(ptokens) - 1, len(ptokens), len(ptokens) + 1) if s >= 1}, reverse=True)
     for size in sizes:
         if size == len(ptokens):
@@ -60,7 +75,7 @@ def wake_hit(text: str, phrase: str) -> str | None:
             window = "".join(tokens[i : i + size])
             if not window:
                 continue
-            if difflib.SequenceMatcher(None, window, target).ratio() >= min_ratio:
+            if any(difflib.SequenceMatcher(None, window, t).ratio() >= min_ratio for t in targets):
                 return " ".join(tokens[i + size :])
     return None
 
