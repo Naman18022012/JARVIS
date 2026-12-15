@@ -14,7 +14,7 @@ llm:
   # Local offline option: ollama (base_url http://localhost:11434/v1/chat/completions)
 
 stt:
-  model: models/faster-whisper-base.en   # local folder (downloaded by jarvis.get_models)
+  model: models/faster-whisper-small.en  # bigger + much more accurate than base.en (downloaded by jarvis.get_models)
   sample_rate: 16000
 
 tts:
