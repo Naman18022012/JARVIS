@@ -82,7 +82,7 @@ class WakeWordListener:
 
         self._last_score = 0.0
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback, device=self.device):
-            max_chunks = SAMPLE_RATE * 12 // (SAMPLE_RATE * CHUNK_MS // 1000)
+            max_chunks = SAMPLE_RATE * 20 // (SAMPLE_RATE * CHUNK_MS // 1000)
             ticks = 0
             while not self.listening:
                 sd.sleep(CHUNK_MS)
