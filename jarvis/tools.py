@@ -408,9 +408,40 @@ def make_registry(
     model: str | None = None,
     speaker=None,
     vision_enabled: bool = False,
+    browser: str = "default",
 ) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
+
+    # Known install paths for named browsers on Windows.
+    BROWSER_PATHS = {
+        "brave": [
+            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+        ],
+        "chrome": [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ],
+        "edge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"],
+        "firefox": [r"C:\Program Files\Mozilla Firefox\firefox.exe"],
+    }
+
+    def _launch_browser(target: str) -> None:
+        """Open a URL in the configured browser; fall back to system default."""
+        want = str(browser or "default").strip().lower()
+        if want and want != "default":
+            for path in BROWSER_PATHS.get(want, []):
+                if os.path.exists(path):
+                    subprocess.Popen([path, target])
+                    return
+            exe = shutil.which(want)
+            if exe:
+                subprocess.Popen([exe, target])
+                return
+            log.warning("browser %r not found, using system default", want)
+        webbrowser.open(target)
 
     def remember(fact: str) -> str:
         if memory_path is None:
@@ -441,7 +472,7 @@ def make_registry(
 
     def open_app(target: str) -> str:
         if target.lower().startswith(("http://", "https://")):
-            webbrowser.open(target)
+            _launch_browser(target)
             return f"Opened {target} in browser"
         parts = shlex.split(target)
         if parts and parts[0].lower() in blocked:
@@ -686,7 +717,7 @@ def make_registry(
 
     def play_on_youtube(query: str) -> str:
         """Open YouTube search results for a song/video so the user can hit play."""
-        webbrowser.open(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
+        _launch_browser(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
         return f"Opened YouTube search for {query!r}. Tell me to play/pause or skip once it's playing."
 
     def wikipedia_summary(topic: str) -> str:

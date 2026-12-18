@@ -41,6 +41,7 @@ def build_client(cfg: dict, speaker=None) -> LLMClient:
             model=llm_cfg["model"],
             speaker=speaker,
             vision_enabled=cfg["tools"].get("vision", False),
+            browser=cfg["tools"].get("browser", "default"),
         )
     )
 
