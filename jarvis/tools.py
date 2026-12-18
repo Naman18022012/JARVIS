@@ -6,6 +6,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -716,9 +717,23 @@ def make_registry(
         return "\n".join(headlines) or "No headlines found."
 
     def play_on_youtube(query: str) -> str:
-        """Open YouTube search results for a song/video so the user can hit play."""
+        """Find the best match for a song/video and open it PLAYING on YouTube."""
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "yt_dlp", "--no-warnings", "--get-id",
+                 "--default-search", "ytsearch1", query],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            video_id = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
+            if video_id and len(video_id) == 11 and result.returncode == 0:
+                _launch_browser(f"https://www.youtube.com/watch?v={video_id}")
+                return f"Playing {query!r} on YouTube now."
+        except Exception as exc:
+            log.warning("yt-dlp search failed: %s", exc)
         _launch_browser(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
-        return f"Opened YouTube search for {query!r}. Tell me to play/pause or skip once it's playing."
+        return f"Couldn't find the video directly - opened YouTube search for {query!r} instead."
 
     def wikipedia_summary(topic: str) -> str:
         """Short summary of a person/place/thing from Wikipedia (free)."""
