@@ -75,7 +75,11 @@ class WakeWordListener:
                 self.ring.clear()
             elif self.listening:
                 buffer.append(chunk)
-                if score < self.threshold * 0.4:
+                # Only count silence when the wake score is low AND the mic is
+                # actually quiet - the wake score drops as soon as the user says
+                # anything that isn't "hey jarvis", so it can't decide alone.
+                peak = float(np.abs(chunk).max()) / 32767.0 if chunk.size else 0.0
+                if score < self.threshold * 0.4 and peak < 0.02:
                     silent[0] += 1
                 else:
                     silent[0] = 0
