@@ -412,6 +412,46 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "get_air_quality",
+            "description": "Get the current air quality (AQI and PM2.5) for a city.",
+            "parameters": {
+                "type": "object",
+                "properties": {"place": {"type": "string", "description": "City name, e.g. 'Delhi'"}},
+                "required": ["place"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_world_time",
+            "description": "Get the current time in a city anywhere in the world.",
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string", "description": "e.g. 'new york', 'london', 'tokyo'"}},
+                "required": ["city"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "tell_joke",
+            "description": "Tell a random safe joke.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspire_me",
+            "description": "Give a random motivational quote.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -793,6 +833,75 @@ def make_registry(
         price = d[coin_id][vs]
         return f"{coin_id.capitalize()} is currently {price:,.2f} {vs.upper()}."
 
+    def get_air_quality(place: str) -> str:
+        """Air quality (PM2.5 and US AQI) for a city (free, no key)."""
+        codes = {
+            0: "Good", 50: "Good", 100: "Moderate", 150: "Unhealthy for sensitive groups",
+            200: "Unhealthy", 300: "Very unhealthy", 500: "Hazardous",
+        }
+        with httpx.Client(timeout=20, follow_redirects=True) as client:
+            r = client.get("https://geocoding-api.open-meteo.com/v1/search", params={"name": place, "count": 1})
+            r.raise_for_status()
+            found = r.json().get("results")
+            if not found:
+                raise ToolError(f"Couldn't find a place called {place!r}")
+            g = found[0]
+            r2 = client.get(
+                "https://air-quality-api.open-meteo.com/v1/air-quality",
+                params={"latitude": g["latitude"], "longitude": g["longitude"], "current": "pm2_5,us_aqi"},
+            )
+            r2.raise_for_status()
+            cur = r2.json()["current"]
+        aqi = int(cur.get("us_aqi") or 0)
+        band = next((v for k, v in sorted(codes.items()) if aqi <= k), "Hazardous")
+        advice = " - wear a mask outside, sir" if aqi > 150 else ""
+        return f"Air quality in {g['name']}: AQI {aqi} ({band}), PM2.5 {cur.get('pm2_5', 0):.0f} ug/m3{advice}."
+
+    CITY_TIMEZONES = {
+        "delhi": "Asia/Kolkata", "mumbai": "Asia/Kolkata", "kolkata": "Asia/Kolkata",
+        "new york": "America/New_York", "london": "Europe/London", "tokyo": "Asia/Tokyo",
+        "dubai": "Asia/Dubai", "singapore": "Asia/Singapore", "sydney": "Australia/Sydney",
+        "paris": "Europe/Paris", "berlin": "Europe/Berlin", "moscow": "Europe/Moscow",
+        "los angeles": "America/Los_Angeles", "chicago": "America/Chicago", "toronto": "America/Toronto",
+        "hong kong": "Asia/Hong_Kong", "beijing": "Asia/Shanghai", "shanghai": "Asia/Shanghai",
+    }
+
+    def get_world_time(city: str) -> str:
+        """Current time in a city anywhere in the world (offline, no API)."""
+        import datetime as _dt
+        from zoneinfo import ZoneInfo
+
+        key = city.strip().lower()
+        tz_name = CITY_TIMEZONES.get(key)
+        if not tz_name:
+            try:
+                tz_name = key.replace(" ", "_") if "/" in key else f"{key}"
+                ZoneInfo(tz_name)
+            except Exception:
+                raise ToolError(f"Unknown city {city!r} - try 'new york', 'london', 'tokyo', 'dubai'...")
+        now = _dt.datetime.now(ZoneInfo(tz_name))
+        return f"It is {now.strftime('%I:%M %p').lstrip('0')} on {now.strftime('%A, %d %B')} in {city.strip().title()}."
+
+    def tell_joke() -> str:
+        """A random (safe) joke."""
+        r = httpx.get(
+            "https://v2.jokeapi.dev/joke/Any?safe-mode&type=single,twopart",
+            timeout=15,
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        r.raise_for_status()
+        d = r.json()
+        if d.get("type") == "twopart":
+            return f"{d['setup']} ... {d['delivery']}"
+        return d.get("joke", "") or "I seem to have misplaced my jokes, sir."
+
+    def inspire_me() -> str:
+        """A random motivational quote."""
+        r = httpx.get("https://zenquotes.io/api/random", timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        d = r.json()[0]
+        return f"{d['q']} - {d['a']}"
+
     def morning_briefing(city: str = "") -> str:
         """Full Stark-style briefing: time, weather, headlines, battery."""
         import datetime as _dt
@@ -1040,6 +1149,10 @@ def make_registry(
         "internet_speed": internet_speed,
         "crypto_price": crypto_price,
         "morning_briefing": morning_briefing,
+        "get_air_quality": get_air_quality,
+        "get_world_time": get_world_time,
+        "tell_joke": tell_joke,
+        "inspire_me": inspire_me,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
