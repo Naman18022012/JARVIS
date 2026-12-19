@@ -605,6 +605,108 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "create_macro",
+            "description": "Teach Jarvis a custom voice command: a phrase that runs a list of tool steps. Use when the user says 'when I say X do Y' or asks to set up a custom command.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "phrase": {"type": "string", "description": "The trigger phrase, e.g. 'study mode'"},
+                    "steps": {
+                        "type": "array",
+                        "description": "Ordered steps to run",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool": {"type": "string", "description": "Name of an existing tool"},
+                                "args": {"type": "object", "description": "Arguments for that tool"},
+                            },
+                            "required": ["tool"],
+                        },
+                    },
+                },
+                "required": ["phrase", "steps"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_macro",
+            "description": "Run a saved custom command by its phrase. Call this when the user says a phrase that matches a saved macro.",
+            "parameters": {
+                "type": "object",
+                "properties": {"phrase": {"type": "string"}},
+                "required": ["phrase"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_macros",
+            "description": "List saved custom voice commands.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_macro",
+            "description": "Delete a saved custom command.",
+            "parameters": {
+                "type": "object",
+                "properties": {"phrase": {"type": "string"}},
+                "required": ["phrase"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "study_pomodoro",
+            "description": "Coach a study session with spoken focus/break phases (Pomodoro technique).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cycles": {"type": "integer", "description": "Number of focus/break cycles (default 4)"},
+                    "focus": {"type": "integer", "description": "Focus minutes per cycle (default 25)"},
+                    "brk": {"type": "integer", "description": "Break minutes (default 5)"},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "repeat_reminder",
+            "description": "Set a reminder that repeats every N minutes (water, posture, eye breaks). times=0 means until stopped.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "minutes": {"type": "number"},
+                    "text": {"type": "string"},
+                    "times": {"type": "integer", "description": "How many times (0 = until stopped)"},
+                },
+                "required": ["minutes", "text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "stop_recurring",
+            "description": "Stop repeating reminder(s). Empty text stops all.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "Part of the reminder text; empty = stop all"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -1293,6 +1395,144 @@ def make_registry(
                 continue
         return f"Organized {moved} file(s) into folders inside {base}. Nothing was deleted."
 
+    MACROS_PATH = data_dir / "macros.json"
+
+    def _load_macros() -> dict:
+        if MACROS_PATH.exists():
+            try:
+                return json.loads(MACROS_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                return {}
+        return {}
+
+    def _save_macros(macros: dict) -> None:
+        MACROS_PATH.write_text(json.dumps(macros, indent=1), encoding="utf-8")
+
+    def create_macro(phrase: str, steps) -> str:
+        """Teach Jarvis a custom voice command: a phrase that runs several tool steps."""
+        phrase = phrase.strip().lower()
+        if not phrase:
+            raise ToolError("Macro phrase is empty")
+        raw = steps if isinstance(steps, list) else []
+        cleaned = []
+        for s in raw:
+            if isinstance(s, dict) and s.get("tool") in tools and s["tool"] not in {
+                "create_macro", "run_macro", "delete_macro", "list_macros"
+            }:
+                cleaned.append({"tool": s["tool"], "args": s.get("args") or {}})
+        if not cleaned:
+            raise ToolError("A macro needs at least one valid, existing tool step")
+        macros = _load_macros()
+        macros[phrase] = cleaned
+        _save_macros(macros)
+        names = ", ".join(s["tool"] for s in cleaned)
+        return f"Macro '{phrase}' saved ({names}). Say it anytime."
+
+    def run_macro(phrase: str) -> str:
+        """Run a saved custom command."""
+        steps = _load_macros().get(phrase.strip().lower())
+        if not steps:
+            raise ToolError(f"No macro named {phrase!r}")
+        results = []
+        for s in steps:
+            try:
+                tools[s["tool"]](**(s.get("args") or {}))
+                results.append(f"{s['tool']}: done")
+            except Exception as exc:
+                results.append(f"{s['tool']}: {exc}")
+        return "Macro complete. " + "; ".join(results)
+
+    def list_macros() -> str:
+        """List saved custom commands."""
+        macros = _load_macros()
+        if not macros:
+            return "No custom commands saved yet."
+        return "\n".join(f"- {p}: " + ", ".join(s["tool"] for s in steps) for p, steps in macros.items())
+
+    def delete_macro(phrase: str) -> str:
+        macros = _load_macros()
+        key = phrase.strip().lower()
+        if key not in macros:
+            return f"No macro named {phrase!r}."
+        del macros[key]
+        _save_macros(macros)
+        return f"Macro '{phrase}' deleted."
+
+    def study_pomodoro(cycles: int = 4, focus: int = 25, brk: int = 5) -> str:
+        """Coach a study session: announces each focus/break phase out loud."""
+        cycles = max(1, min(int(cycles), 12))
+        focus = max(1, min(int(focus), 90))
+        brk = max(1, min(int(brk), 30))
+
+        def run():
+            import time as _time
+
+            for c in range(1, cycles + 1):
+                if speaker is not None:
+                    try:
+                        speaker.say(f"Focus session {c} of {cycles} starts now. {focus} minutes, sir.")
+                    except Exception:
+                        pass
+                _time.sleep(focus * 60)
+                if speaker is not None:
+                    try:
+                        speaker.say("Focus session complete. Time to rest your eyes, sir." if c < cycles
+                                    else f"All {cycles} sessions complete. Excellent work, sir.")
+                    except Exception:
+                        pass
+                if c < cycles:
+                    _time.sleep(brk * 60)
+
+        threading.Thread(target=run, daemon=True).start()
+        return f"Pomodoro coach started: {cycles} cycles of {focus} min focus, {brk} min break. I'll announce every phase."
+
+    _recurring: list = []
+
+    def repeat_reminder(minutes: float, text: str, times: int = 0) -> str:
+        """Repeat a reminder every N minutes (water, posture, 20-20-20 eyes...).
+        times=0 means keep going until stopped or Jarvis closes."""
+        minutes = max(0.2, min(float(minutes), 24 * 60))
+        text = text.strip()
+        if not text:
+            raise ToolError("Reminder text is empty")
+        times = max(0, min(int(times), 100))
+        entry = {"minutes": minutes, "text": text, "times": times}
+
+        def run():
+            import time as _time
+
+            done = 0
+            while entry in _recurring:
+                _time.sleep(entry["minutes"] * 60)
+                if entry not in _recurring:
+                    return
+                if speaker is not None:
+                    try:
+                        speaker.say(f"Reminder: {text}")
+                    except Exception:
+                        pass
+                done += 1
+                if entry["times"] and done >= entry["times"]:
+                    if entry in _recurring:
+                        _recurring.remove(entry)
+                    return
+
+        _recurring.append(entry)
+        threading.Thread(target=run, daemon=True).start()
+        how = f"every {minutes:g} minutes" + (f", {times} times" if times else ", until stopped")
+        return f"Repeating reminder '{text}' {how}. Say 'stop the {text} reminder' to end it."
+
+    def stop_recurring(text: str = "") -> str:
+        """Stop repeating reminder(s). Empty text stops all of them."""
+        key = text.strip().lower()
+        stopped = 0
+        for entry in list(_recurring):
+            if not key or key in entry["text"].lower():
+                if entry in _recurring:
+                    _recurring.remove(entry)
+                stopped += 1
+        return f"Stopped {stopped} repeating reminder(s)." if stopped else "No repeating reminders matched."
+
     def note_to_self(text: str) -> str:
         """Timestamped voice journal (journal.txt)."""
         import datetime as _dt
@@ -1642,6 +1882,13 @@ def make_registry(
         "note_to_self": note_to_self,
         "record_lecture": record_lecture,
         "start_dictation": start_dictation,
+        "create_macro": create_macro,
+        "run_macro": run_macro,
+        "list_macros": list_macros,
+        "delete_macro": delete_macro,
+        "study_pomodoro": study_pomodoro,
+        "repeat_reminder": repeat_reminder,
+        "stop_recurring": stop_recurring,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
