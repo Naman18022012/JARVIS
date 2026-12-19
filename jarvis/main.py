@@ -23,7 +23,7 @@ BANNER = """
 """
 
 
-def build_client(cfg: dict, speaker=None) -> LLMClient:
+def build_client(cfg: dict, speaker=None, transcriber=None) -> LLMClient:
     global registry
     registry.clear()
     llm_cfg = cfg["llm"]
@@ -43,6 +43,7 @@ def build_client(cfg: dict, speaker=None) -> LLMClient:
             vision_enabled=cfg["tools"].get("vision", False),
             browser=cfg["tools"].get("browser", "default"),
             home_city=cfg["tools"].get("home_city", "Delhi"),
+            transcriber=transcriber,
         )
     )
 

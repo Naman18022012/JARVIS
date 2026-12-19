@@ -566,6 +566,45 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "note_to_self",
+            "description": "Save a quick timestamped note in the user's voice journal.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_lecture",
+            "description": "Record the microphone for N minutes in the background and save an automatic transcript to a notes file. Use for lectures, meetings, ideas.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "minutes": {"type": "number", "description": "Recording length, 0.5-60 (default 10)"},
+                    "name": {"type": "string", "description": "Name for the notes file, e.g. 'physics class'"},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_dictation",
+            "description": "Live dictation: type the user's speech directly into the focused window until they pause ~3 seconds or time runs out (max 5 minutes). Tell the user to click the target window first.",
+            "parameters": {
+                "type": "object",
+                "properties": {"minutes": {"type": "number", "description": "1-5, default 2"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -612,6 +651,7 @@ def make_registry(
     vision_enabled: bool = False,
     browser: str = "default",
     home_city: str = "Delhi",
+    transcriber=None,
 ) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
@@ -1253,6 +1293,108 @@ def make_registry(
                 continue
         return f"Organized {moved} file(s) into folders inside {base}. Nothing was deleted."
 
+    def note_to_self(text: str) -> str:
+        """Timestamped voice journal (journal.txt)."""
+        import datetime as _dt
+
+        text = text.strip()
+        if not text:
+            raise ToolError("Note is empty")
+        with open(data_dir / "journal.txt", "a", encoding="utf-8") as f:
+            f.write(f"[{_dt.datetime.now():%Y-%m-%d %H:%M}] {text}\n")
+        return "Noted, sir."
+
+    def record_lecture(minutes: float = 10, name: str = "lecture") -> str:
+        """Record the mic for N minutes in the background, then transcribe it to
+        a notes file and announce when saved."""
+        if transcriber is None:
+            raise ToolError("Recording needs the voice engine loaded")
+        minutes = max(0.5, min(float(minutes), 60))
+        import datetime as _dt
+        import time as _time
+
+        import numpy as _np
+        import sounddevice as _sd
+
+        sample = 16000
+
+        def run():
+            frames = []
+
+            def cb(indata, frames_n, time_info, status):
+                frames.append(indata[:, 0].copy())
+
+            try:
+                with _sd.InputStream(samplerate=sample, channels=1, dtype="float32", blocksize=sample // 10, callback=cb):
+                    end = _time.time() + minutes * 60
+                    while _time.time() < end:
+                        _time.sleep(0.2)
+                audio = _np.concatenate(frames) if frames else _np.zeros(0, dtype="float32")
+                text = transcriber.transcribe(audio, sample)
+                safe = "".join(c for c in (name.strip() or "lecture") if c.isalnum() or c in "-_ ").strip().replace(" ", "_") or "lecture"
+                out = data_dir / f"notes-{safe}.txt"
+                header = f"Lecture notes - {minutes:g} min, recorded {_dt.datetime.now():%Y-%m-%d %H:%M}\n\n"
+                out.write_text(header + (text or "(nothing intelligible captured)"), encoding="utf-8")
+                words = len(text.split()) if text else 0
+                log.info("lecture saved: %s (%d words)", out, words)
+                if speaker is not None:
+                    try:
+                        speaker.say(f"Recording finished, sir. {words} words saved to your notes.")
+                    except Exception:
+                        pass
+            except Exception:
+                log.exception("lecture recording failed")
+                if speaker is not None:
+                    try:
+                        speaker.say("Sir, the recording failed. Check the console.")
+                    except Exception:
+                        pass
+
+        threading.Thread(target=run, daemon=True).start()
+        return f"Recording for {minutes:g} minutes, sir. Speak freely - I'll save the transcript when done."
+
+    def start_dictation(minutes: float = 2) -> str:
+        """Type your speech directly into the focused window, live, until you
+        pause for ~3 seconds or time runs out. Click the window first."""
+        import time as _time
+
+        import numpy as _np
+        import pyautogui
+        import sounddevice as _sd
+
+        if transcriber is None:
+            raise ToolError("Dictation needs the voice engine loaded")
+        minutes = max(0.5, min(float(minutes), 5))
+        sample = 16000
+        words = 0
+        with _sd.InputStream(samplerate=sample, channels=1, dtype="float32", blocksize=1600) as stream:
+            buffer: list = []
+            quiet = 0
+            idle = 0
+            end = _time.time() + minutes * 60
+            while _time.time() < end:
+                data, _ = stream.read(1600)  # 100 ms
+                chunk = data[:, 0]
+                peak = float(_np.abs(chunk).max())
+                if peak > 0.02:
+                    buffer.append(chunk.copy())
+                    quiet = 0
+                    idle = 0
+                elif buffer:
+                    quiet += 1
+                    if quiet >= 30:  # ~3 s of silence = end of segment
+                        audio = _np.concatenate(buffer)
+                        text = transcriber.transcribe(audio, sample)
+                        if text and text.strip():
+                            pyautogui.typewrite(text.strip() + " ", interval=0.005)
+                            words += len(text.split())
+                        buffer, quiet = [], 0
+                else:
+                    idle += 1
+                    if idle >= 100:  # ~10 s idle -> stop early
+                        break
+        return f"Dictation complete - {words} words typed into the focused window."
+
     def generate_image(prompt: str) -> str:
         """Generate an AI image from a text description (free, no key) and open it."""
         prompt = prompt.strip()
@@ -1497,6 +1639,9 @@ def make_registry(
         "battery_alert": battery_alert,
         "watch_page": watch_page,
         "organize_downloads": organize_downloads,
+        "note_to_self": note_to_self,
+        "record_lecture": record_lecture,
+        "start_dictation": start_dictation,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot

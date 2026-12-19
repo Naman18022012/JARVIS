@@ -69,12 +69,12 @@ def main() -> None:
     cfg = load_config()
     print("Loading voice models (first run downloads them)...")
     speaker = Speaker(cfg["tts"]["voice"], cfg["tts"].get("piper_voice", "en_US-amy-medium"))
-    client: LLMClient = build_client(cfg, speaker=speaker)
+    transcriber = Transcriber(cfg["stt"]["model"])
+    client: LLMClient = build_client(cfg, speaker=speaker, transcriber=transcriber)
     try:
         resume_scheduled(speaker)
     except Exception:
         traceback.print_exc()
-    transcriber = Transcriber(cfg["stt"]["model"])
     ww_cfg = cfg["wake_word"]
     mic_cfg = cfg.get("mic", {})
     mic_device = mic_cfg.get("device")
