@@ -32,6 +32,7 @@ tools:
   allowed_root: "~"         # file tools are jailed under this directory
   vision: false             # screen-reading OFF (set true only if you ever want it)
   browser: brave            # all links open here; options: brave, chrome, edge, firefox, default
+  home_city: Delhi          # your city - used for the morning briefing's weather
   blocked_commands:         # never callable, even indirectly
     - rm
     - mkfs

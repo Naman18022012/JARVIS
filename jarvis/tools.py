@@ -377,6 +377,41 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "internet_speed",
+            "description": "Measure the real internet download speed in Mbps.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "crypto_price",
+            "description": "Get the live price of a cryptocurrency (bitcoin, ethereum, dogecoin...).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "coin": {"type": "string", "description": "e.g. bitcoin"},
+                    "currency": {"type": "string", "description": "e.g. inr or usd"},
+                },
+                "required": ["coin"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "morning_briefing",
+            "description": "Give a full spoken briefing: date, time, weather, top news and battery. Use when the user asks for a briefing, morning report or summary of the day.",
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string", "description": "Optional city for weather; defaults to the user's home city"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -422,6 +457,7 @@ def make_registry(
     speaker=None,
     vision_enabled: bool = False,
     browser: str = "default",
+    home_city: str = "Delhi",
 ) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
@@ -728,6 +764,57 @@ def make_registry(
                 headlines.append("- " + title.get_text(strip=True))
         return "\n".join(headlines) or "No headlines found."
 
+    def internet_speed() -> str:
+        """Measure real download speed via Cloudflare (5 MB test)."""
+        import time as _time
+
+        try:
+            t0 = _time.time()
+            r = httpx.get("https://speed.cloudflare.com/__down?bytes=5000000", timeout=30)
+            secs = max(_time.time() - t0, 0.01)
+            mbps = len(r.content) * 8 / secs / 1e6
+        except Exception as exc:
+            raise ToolError(f"Speed test failed: {exc}")
+        return f"Download speed: about {mbps:.0f} Mbps."
+
+    def crypto_price(coin: str, currency: str = "inr") -> str:
+        """Live crypto price (bitcoin, ethereum, dogecoin...) via CoinGecko (free)."""
+        coin_id = coin.strip().lower()
+        vs = currency.strip().lower()
+        with httpx.Client(timeout=20) as client:
+            r = client.get(
+                "https://api.coingecko.com/api/v3/simple/price",
+                params={"ids": coin_id, "vs_currencies": vs},
+            )
+            r.raise_for_status()
+            d = r.json()
+        if coin_id not in d:
+            raise ToolError(f"Unknown coin {coin!r} - try 'bitcoin', 'ethereum' or 'dogecoin'")
+        price = d[coin_id][vs]
+        return f"{coin_id.capitalize()} is currently {price:,.2f} {vs.upper()}."
+
+    def morning_briefing(city: str = "") -> str:
+        """Full Stark-style briefing: time, weather, headlines, battery."""
+        import datetime as _dt
+
+        now = _dt.datetime.now()
+        parts = [f"It is {now.strftime('%A, %d %B')}, {now.strftime('%I:%M %p').lstrip('0')}."]
+        try:
+            parts.append(get_weather(city.strip() or home_city))
+        except Exception as exc:
+            log.warning("briefing weather failed: %s", exc)
+        try:
+            headlines = get_news("").splitlines()[:3]
+            if headlines:
+                parts.append("Top stories: " + " ".join(h.lstrip("- ") for h in headlines))
+        except Exception as exc:
+            log.warning("briefing news failed: %s", exc)
+        try:
+            parts.append(battery_status())
+        except Exception:
+            pass
+        return " ".join(parts)
+
     def generate_image(prompt: str) -> str:
         """Generate an AI image from a text description (free, no key) and open it."""
         prompt = prompt.strip()
@@ -950,6 +1037,9 @@ def make_registry(
         "read_pdf": read_pdf,
         "check_internet": check_internet,
         "generate_image": generate_image,
+        "internet_speed": internet_speed,
+        "crypto_price": crypto_price,
+        "morning_briefing": morning_briefing,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
