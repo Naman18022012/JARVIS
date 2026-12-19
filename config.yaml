@@ -20,7 +20,7 @@ stt:
 tts:
   voice: en-GB-RyanNeural   # natural British male (Edge neural); piper used if offline
   piper_voice: en_US-amy-medium
-  greeting: "Welcome back, Mr. Stark. All systems are online."
+  greeting: ""  # empty = automatic time-aware greeting ("Good evening, Mr. Stark. It is 9:30 PM...")
 
 wake_word:
   enabled: true

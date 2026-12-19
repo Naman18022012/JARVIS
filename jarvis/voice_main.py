@@ -51,6 +51,20 @@ def reply_loop(client: LLMClient, transcriber: Transcriber, speaker: Speaker, us
     print(f"[voice: {time.time() - t0:.1f}s]")
 
 
+def _auto_greeting() -> str:
+    """Time-aware boot greeting, like a real butler."""
+    import datetime
+
+    now = datetime.datetime.now()
+    if 5 <= now.hour < 12:
+        part = "Good morning"
+    elif 12 <= now.hour < 17:
+        part = "Good afternoon"
+    else:
+        part = "Good evening"
+    return f"{part}, Mr. Stark. It is {now.strftime('%I:%M %p').lstrip('0')}. All systems are online."
+
+
 def main() -> None:
     cfg = load_config()
     print("Loading voice models (first run downloads them)...")
@@ -79,7 +93,7 @@ def main() -> None:
         else None
     )
 
-    greeting = cfg["tts"].get("greeting", "Jarvis online.")
+    greeting = str(cfg["tts"].get("greeting", "") or "").strip() or _auto_greeting()
 
     if listener:
         speaker.say(greeting)

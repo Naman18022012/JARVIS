@@ -365,6 +365,18 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "generate_image",
+            "description": "Generate an AI image from a text description and open it in the browser. Use for drawings, art, scenes, posters - anything visual.",
+            "parameters": {
+                "type": "object",
+                "properties": {"prompt": {"type": "string", "description": "Detailed description of the image to create"}},
+                "required": ["prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -716,6 +728,15 @@ def make_registry(
                 headlines.append("- " + title.get_text(strip=True))
         return "\n".join(headlines) or "No headlines found."
 
+    def generate_image(prompt: str) -> str:
+        """Generate an AI image from a text description (free, no key) and open it."""
+        prompt = prompt.strip()
+        if not prompt:
+            raise ToolError("Image description is empty")
+        url = f"https://image.pollinations.ai/prompt/{quote_plus(prompt)}?width=1024&height=1024&nologo=true"
+        _launch_browser(url)
+        return f"Painting {prompt!r} - it appears in your browser in a few seconds."
+
     def play_on_youtube(query: str) -> str:
         """Find the best match for a song/video and open it PLAYING on YouTube."""
         try:
@@ -928,6 +949,7 @@ def make_registry(
         "search_files": search_files,
         "read_pdf": read_pdf,
         "check_internet": check_internet,
+        "generate_image": generate_image,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
