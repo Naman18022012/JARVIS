@@ -527,6 +527,45 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "battery_alert",
+            "description": "Watch the battery and speak an alert when it goes below a percentage (e.g. 20, plug in) or above one (e.g. 80, fully charged).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "percent": {"type": "integer", "description": "Threshold, 5-100"},
+                    "when": {"type": "string", "description": "'below' or 'above' (default below)"},
+                },
+                "required": ["percent"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "watch_page",
+            "description": "Watch a web page and announce when its content changes (e.g. results page, price page).",
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "organize_downloads",
+            "description": "Clean up a folder (default Downloads) by moving files into Images/Videos/Music/Documents/Archives/Installers/Others subfolders. Nothing is deleted.",
+            "parameters": {
+                "type": "object",
+                "properties": {"folder": {"type": "string", "description": "Folder path relative to home; default Downloads"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -577,6 +616,37 @@ def make_registry(
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
     data_dir = memory_path.parent if memory_path else root
+    global DATA_DIR
+    DATA_DIR = data_dir
+
+    def _persist(fire_dt, text: str) -> dict:
+        import datetime as _dt
+        import json as _json
+
+        item = {"fire": fire_dt.isoformat(), "text": text}
+        path = data_dir / "scheduled.json"
+        items = []
+        if path.exists():
+            try:
+                items = _json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                items = []
+        items.append(item)
+        path.write_text(_json.dumps(items, indent=1), encoding="utf-8")
+        return item
+
+    def _unpersist(item: dict) -> None:
+        import json as _json
+
+        path = data_dir / "scheduled.json"
+        if not path.exists():
+            return
+        try:
+            items = _json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        items = [i for i in items if i != item]
+        path.write_text(_json.dumps(items, indent=1), encoding="utf-8")
 
     # Known install paths for named browsers on Windows.
     BROWSER_PATHS = {
@@ -1083,6 +1153,106 @@ def make_registry(
             fallback.write_text(pw + "\n", encoding="utf-8")
             return f"Clipboard unavailable - the {length}-character password is saved in {fallback} instead. I will not say it aloud."
 
+    def battery_alert(percent: int, when: str = "below") -> str:
+        """Watch the battery and speak up the moment it crosses a threshold."""
+        import psutil
+
+        target = max(5, min(100, int(percent)))
+        low = when.strip().lower().startswith("bel")
+
+        def watch():
+            import time as _time
+
+            while True:
+                battery = psutil.sensors_battery()
+                if battery is None:
+                    return
+                hit = battery.percent <= target if low else battery.percent >= target
+                if hit:
+                    state = "low" if low else "charged"
+                    msg = f"Sir, your battery is at {battery.percent:.0f}%{' - please plug in.' if low else '. Unplugging is safe.'}"
+                    print(f"\n[battery {state}] {battery.percent:.0f}%")
+                    if speaker is not None:
+                        try:
+                            speaker.say(msg)
+                        except Exception:
+                            log.exception("battery alert speech failed")
+                    return
+                _time.sleep(60)
+
+        threading.Thread(target=watch, daemon=True).start()
+        return f"Watching the battery - I'll speak up when it goes {'below' if low else 'above'} {target}%."
+
+    def watch_page(url: str) -> str:
+        """Poll a web page every 5 minutes and announce when its content changes
+        (e.g. an exam-result page)."""
+        import hashlib
+        import time as _time
+
+        if not url.startswith(("http://", "https://")):
+            raise ToolError("Only http(s) URLs can be watched")
+        try:
+            r = httpx.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=True)
+            r.raise_for_status()
+            digest = hashlib.md5(r.text.encode()).hexdigest()
+        except Exception as exc:
+            raise ToolError(f"Couldn't fetch that page: {exc}")
+
+        def watch():
+            while True:
+                _time.sleep(300)
+                try:
+                    r2 = httpx.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=True)
+                    if hashlib.md5(r2.text.encode()).hexdigest() != digest:
+                        print("\n[page watch] the watched page changed")
+                        if speaker is not None:
+                            try:
+                                speaker.say("Sir, the page you asked me to watch has just updated.")
+                            except Exception:
+                                pass
+                        return
+                except Exception:
+                    continue
+
+        threading.Thread(target=watch, daemon=True).start()
+        return f"Watching {url} - I'll tell you the moment it changes. (Note: I watch it only while I'm running.)"
+
+    def organize_downloads(folder: str = "Downloads") -> str:
+        """Tidy a folder (default Downloads): move files into Images/Videos/Music/
+        Documents/Archives/Installers/Others subfolders. Nothing is deleted."""
+        import shutil as _shutil
+
+        groups = {
+            "Images": {"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic"},
+            "Videos": {"mp4", "mkv", "avi", "mov", "webm", "m4v"},
+            "Music": {"mp3", "wav", "flac", "m4a", "ogg", "aac"},
+            "Documents": {"pdf", "doc", "docx", "txt", "ppt", "pptx", "xls", "xlsx", "csv", "epub"},
+            "Archives": {"zip", "rar", "7z", "tar", "gz"},
+            "Installers": {"exe", "msi", "apk"},
+        }
+        base = _expand_within_root(folder, root)
+        if not base.is_dir():
+            raise ToolError(f"Not a folder: {base}")
+        moved = 0
+        for f in base.iterdir():
+            if f.is_dir() or f.name.startswith(".") or f.name.startswith("~$"):
+                continue
+            ext = f.suffix.lower().lstrip(".")
+            dest_name = next((g for g, exts in groups.items() if ext in exts), "Others")
+            dest = base / dest_name
+            dest.mkdir(exist_ok=True)
+            target = dest / f.name
+            i = 1
+            while target.exists():
+                target = dest / f"{f.stem}-{i}{f.suffix}"
+                i += 1
+            try:
+                _shutil.move(str(f), str(target))
+                moved += 1
+            except Exception:
+                continue
+        return f"Organized {moved} file(s) into folders inside {base}. Nothing was deleted."
+
     def generate_image(prompt: str) -> str:
         """Generate an AI image from a text description (free, no key) and open it."""
         prompt = prompt.strip()
@@ -1206,12 +1376,14 @@ def make_registry(
         def fire():
             print(f"\n[alarm] {text}")
             log.info("alarm fired: %s", text)
+            _unpersist(item)
             if speaker is not None:
                 try:
                     speaker.say(f"Alarm, sir. {text}")
                 except Exception:
                     log.exception("alarm speech failed")
 
+        item = _persist(target, f"Alarm: {text}")
         timer = threading.Timer((target - now).total_seconds(), fire)
         timer.daemon = True
         timer.start()
@@ -1260,12 +1432,16 @@ def make_registry(
             msg = f"Reminder: {text}"
             print(f"\n[reminder] {text}")
             log.info("reminder fired: %s", text)
+            _unpersist(item)
             if speaker is not None:
                 try:
                     speaker.say(msg)
                 except Exception:
                     log.exception("reminder speech failed")
 
+        import datetime as _dt
+
+        item = _persist(_dt.datetime.now() + _dt.timedelta(minutes=minutes), f"Reminder: {text}")
         timer = threading.Timer(minutes * 60, fire)
         timer.daemon = True
         timer.start()
@@ -1318,6 +1494,9 @@ def make_registry(
         "add_expense": add_expense,
         "spending_report": spending_report,
         "generate_password": generate_password,
+        "battery_alert": battery_alert,
+        "watch_page": watch_page,
+        "organize_downloads": organize_downloads,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
@@ -1325,6 +1504,77 @@ def make_registry(
 
 
 registry: dict = {}
+DATA_DIR = None
+
+
+def resume_scheduled(speaker=None) -> None:
+    """After a restart: re-arm reminders/alarms that haven't fired yet, and
+    speak any that were missed while Jarvis was closed."""
+    import datetime as _dt
+    import json as _json
+
+    if DATA_DIR is None:
+        return
+    path = DATA_DIR / "scheduled.json"
+    if not path.exists():
+        return
+    try:
+        items = _json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not items:
+        return
+    now = _dt.datetime.now()
+    remaining, missed = [], []
+    for item in items:
+        try:
+            fire = _dt.datetime.fromisoformat(item["fire"])
+        except (KeyError, ValueError):
+            continue
+        if fire <= now:
+            missed.append(item["text"])
+        else:
+            remaining.append(item)
+
+            def make_fire(it=item):
+                def fire():
+                    print(f"\n[scheduled] {it['text']}")
+                    _unpersist_item(it)
+                    if speaker is not None:
+                        try:
+                            speaker.say(it["text"])
+                        except Exception:
+                            log.exception("scheduled speech failed")
+                return fire
+
+            threading.Timer((fire - now).total_seconds(), make_fire()).start()
+    path.write_text(_json.dumps(remaining, indent=1), encoding="utf-8")
+    if missed:
+        msg = "While I was offline, you missed: " + "; ".join(missed)
+        print(f"\n[missed while offline] {msg}")
+        if speaker is not None:
+            try:
+                speaker.say(msg)
+            except Exception:
+                pass
+    if remaining or missed:
+        print(f"[schedule] {len(remaining)} pending, {len(missed)} missed while offline.")
+
+
+def _unpersist_item(item: dict) -> None:
+    import json as _json
+
+    if DATA_DIR is None:
+        return
+    path = DATA_DIR / "scheduled.json"
+    if not path.exists():
+        return
+    try:
+        items = _json.loads(path.read_text(encoding="utf-8"))
+        items = [i for i in items if i != item]
+        path.write_text(_json.dumps(items, indent=1), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def available_spec() -> list[dict]:

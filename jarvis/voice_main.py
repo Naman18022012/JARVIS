@@ -8,7 +8,7 @@ from .config import api_key, load_config
 from .llm import LLMClient
 from .main import build_client
 from .stt import SAMPLE_RATE, Transcriber
-from .tools import available_spec
+from .tools import available_spec, resume_scheduled
 from .tts import Speaker
 from .wakeword import WakeWordListener
 
@@ -70,6 +70,10 @@ def main() -> None:
     print("Loading voice models (first run downloads them)...")
     speaker = Speaker(cfg["tts"]["voice"], cfg["tts"].get("piper_voice", "en_US-amy-medium"))
     client: LLMClient = build_client(cfg, speaker=speaker)
+    try:
+        resume_scheduled(speaker)
+    except Exception:
+        traceback.print_exc()
     transcriber = Transcriber(cfg["stt"]["model"])
     ww_cfg = cfg["wake_word"]
     mic_cfg = cfg.get("mic", {})
