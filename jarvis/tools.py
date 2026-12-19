@@ -452,6 +452,81 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "add_task",
+            "description": "Add an item to the user's to-do/homework list. Persists across restarts.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "e.g. 'math homework chapter 5'"},
+                    "due": {"type": "string", "description": "Optional deadline, e.g. 'Friday' or '2026-12-25'"},
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tasks",
+            "description": "Show the user's to-do/homework list.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "complete_task",
+            "description": "Remove an item from the to-do list after it is done. Matches part of the item text.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "Part of the item text, e.g. 'math'"}},
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_expense",
+            "description": "Log a money expense with today's date.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "amount": {"type": "number"},
+                    "category": {"type": "string", "description": "e.g. food, travel, entertainment"},
+                    "note": {"type": "string"},
+                },
+                "required": ["amount"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "spending_report",
+            "description": "Summarize the user's spending over the last N days: total and by category.",
+            "parameters": {
+                "type": "object",
+                "properties": {"days": {"type": "integer", "description": "Look back this many days (default 7)"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_password",
+            "description": "Generate a strong random password and put it on the clipboard. Never include the password in the reply text.",
+            "parameters": {
+                "type": "object",
+                "properties": {"length": {"type": "integer", "description": "8-64 characters, default 16"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": "Search the web and return the top result snippets.",
             "parameters": {
@@ -501,6 +576,7 @@ def make_registry(
 ) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
+    data_dir = memory_path.parent if memory_path else root
 
     # Known install paths for named browsers on Windows.
     BROWSER_PATHS = {
@@ -924,6 +1000,89 @@ def make_registry(
             pass
         return " ".join(parts)
 
+    def add_task(text: str, due: str = "") -> str:
+        """Add an item to the user's to-do / homework list (persists forever)."""
+        text = text.strip()
+        if not text:
+            raise ToolError("Task text is empty")
+        line = f"- {text}" + (f" (due {due.strip()})" if due.strip() else "")
+        with open(data_dir / "tasks.txt", "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        return f"Noted: {text}" + (f" - due {due.strip()}" if due.strip() else "")
+
+    def list_tasks() -> str:
+        """Show everything on the to-do list."""
+        path = data_dir / "tasks.txt"
+        if not path.exists() or not path.read_text(encoding="utf-8").strip():
+            return "Your list is empty, sir."
+        return "Your list:\n" + path.read_text(encoding="utf-8").strip()
+
+    def complete_task(text: str) -> str:
+        """Remove an item from the to-do list (matches part of the text)."""
+        path = data_dir / "tasks.txt"
+        if not path.exists():
+            return "The list is already empty."
+        lines = path.read_text(encoding="utf-8").splitlines()
+        keep = [l for l in lines if text.strip().lower() not in l.lower()]
+        removed = len(lines) - len(keep)
+        path.write_text("\n".join(keep) + ("\n" if keep else ""), encoding="utf-8")
+        if not removed:
+            return f"Nothing matching {text!r} on the list."
+        return f"Done and removed. {len(keep)} item(s) left."
+
+    def add_expense(amount: float, category: str = "", note: str = "") -> str:
+        """Log a money expense with today's date."""
+        import datetime as _dt
+
+        if amount <= 0 or amount > 1e9:
+            raise ToolError("Amount must be a positive number")
+        with open(data_dir / "expenses.txt", "a", encoding="utf-8") as f:
+            f.write(f"{_dt.date.today()}|{amount:.2f}|{category.strip() or 'other'}|{note.strip()}\n")
+        return f"Logged {amount:g} on {category.strip() or 'other'}."
+
+    def spending_report(days: int = 7) -> str:
+        """Summarize spending over the last N days, total and by category."""
+        import datetime as _dt
+
+        days = max(1, min(int(days), 365))
+        cutoff = _dt.date.today() - _dt.timedelta(days=days)
+        path = data_dir / "expenses.txt"
+        if not path.exists():
+            return "No expenses logged yet."
+        total, by_cat = 0.0, {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                date_s, amount_s, cat, _note = line.split("|", 3)
+                if _dt.date.fromisoformat(date_s) >= cutoff:
+                    amt = float(amount_s)
+                    total += amt
+                    by_cat[cat] = by_cat.get(cat, 0.0) + amt
+            except (ValueError, KeyError):
+                continue
+        if not total:
+            return f"Nothing spent in the last {days} days. Impressive, sir."
+        breakdown = ", ".join(f"{c}: {v:g}" for c, v in sorted(by_cat.items(), key=lambda kv: -kv[1]))
+        return f"Last {days} days: {total:g} total. {breakdown}."
+
+    def generate_password(length: int = 16) -> str:
+        """Generate a strong random password. Copies to clipboard - the password
+        is NEVER included in the reply (the reply is spoken out loud)."""
+        import secrets
+        import string as _string
+
+        length = max(8, min(int(length), 64))
+        alphabet = _string.ascii_letters + _string.digits + "!@#$%^&*"
+        pw = "".join(secrets.choice(alphabet) for _ in range(length))
+        try:
+            import pyperclip
+
+            pyperclip.copy(pw)
+            return f"A {length}-character password is on your clipboard now. I will not say it aloud - paste it where you need it."
+        except Exception:
+            fallback = data_dir / "password.txt"
+            fallback.write_text(pw + "\n", encoding="utf-8")
+            return f"Clipboard unavailable - the {length}-character password is saved in {fallback} instead. I will not say it aloud."
+
     def generate_image(prompt: str) -> str:
         """Generate an AI image from a text description (free, no key) and open it."""
         prompt = prompt.strip()
@@ -1153,6 +1312,12 @@ def make_registry(
         "get_world_time": get_world_time,
         "tell_joke": tell_joke,
         "inspire_me": inspire_me,
+        "add_task": add_task,
+        "list_tasks": list_tasks,
+        "complete_task": complete_task,
+        "add_expense": add_expense,
+        "spending_report": spending_report,
+        "generate_password": generate_password,
     }
     if vision_enabled:
         tools["take_screenshot"] = take_screenshot
