@@ -14,7 +14,8 @@ llm:
   # Local offline option: ollama (base_url http://localhost:11434/v1/chat/completions)
 
 stt:
-  model: models/faster-whisper-base.en   # local folder (downloaded by jarvis.get_models)
+  model: models/faster-whisper-small.en  # bigger ears - understands you much better
+                                         # (falls back to base.en automatically if missing)
   sample_rate: 16000
 
 tts:
@@ -26,10 +27,11 @@ wake_word:
   enabled: true
   name: hey jarvis       # display only - the model listens for "hey jarvis"
   threshold: 0.5         # lower to 0.4 if it misses you, raise to 0.6 if it false-triggers
-  silence_ms: 700
+  silence_ms: 1100       # how long of silence ends your sentence (longer = less cut-off)
 
 tools:
   allowed_root: "~"         # file tools are jailed under this directory
+  browser: brave            # brave | chrome | edge | firefox - where links and songs open
   vision: false             # screen-reading is OFF; set true only if you want it
   blocked_commands:         # never callable, even indirectly
     - rm

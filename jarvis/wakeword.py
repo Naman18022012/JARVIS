@@ -10,6 +10,7 @@ log = logging.getLogger("jarvis.wakeword")
 
 SAMPLE_RATE = 16000
 CHUNK_MS = 128
+CHUNK_SAMPLES = SAMPLE_RATE * CHUNK_MS // 1000
 
 
 def find_device_by_name(name: str) -> int | None:
@@ -69,26 +70,35 @@ class WakeWordListener:
             scores = self.model.predict(chunk)
             score = max(scores.values())
             self._last_score = score
+            peak = float(np.abs(chunk).max()) / 32767.0 if chunk.size else 0.0
+            self._last_peak = peak
             if not self.listening and score >= self.threshold:
                 self.listening = True
                 buffer.extend(self.ring)
                 self.ring.clear()
             elif self.listening:
                 buffer.append(chunk)
-                if score < self.threshold * 0.4:
+                # End of speech = wake score drops AND the mic is actually quiet.
+                # Score alone dips during normal speech and cut people off mid-sentence.
+                if score < self.threshold * 0.4 and peak < 0.02:
                     silent[0] += 1
                 else:
                     silent[0] = 0
 
         self._last_score = 0.0
-        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=int(SAMPLE_RATE * CHUNK_MS / 1000), callback=callback, device=self.device):
-            max_chunks = SAMPLE_RATE * 12 // (SAMPLE_RATE * CHUNK_MS // 1000)
+        self._last_peak = 0.0
+        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=CHUNK_SAMPLES, callback=callback, device=self.device):
+            max_chunks = SAMPLE_RATE * 20 // CHUNK_SAMPLES  # cap utterance at 20s
             ticks = 0
             while not self.listening:
                 sd.sleep(CHUNK_MS)
                 ticks += 1
                 if ticks % 10 == 0:
-                    print(f"\r[wake word score: {self._last_score:.2f} / needs {self.threshold:.2f}]  ", end="", flush=True)
+                    print(
+                        f"\r[wake word score: {self._last_score:.2f} / needs {self.threshold:.2f}   mic level: {self._last_peak:.3f}]  ",
+                        end="",
+                        flush=True,
+                    )
             print("\r" + " " * 50 + "\r", end="", flush=True)
             while silent[0] < self.silence_chunks and len(buffer) < max_chunks:
                 sd.sleep(CHUNK_MS)

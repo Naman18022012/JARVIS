@@ -178,6 +178,7 @@ Open `config.yaml` in Notepad:
 - `tts.greeting:` — what he says on startup
 - `tts.voice:` — try `en-IN-PrabhatNeural` for an Indian English voice
 - `wake_word.threshold:` — lower to `0.4` if he misses you, raise to `0.6` if he wakes by accident
+- `tools.browser:` — which browser links and songs open in (`brave` by default; also `chrome`, `edge`, `firefox`)
 - `tools.vision:` — set `true` to let him see your screen (off by default)
 
 Have fun, sir. 🫡

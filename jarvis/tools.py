@@ -5,6 +5,7 @@ import logging
 import os
 import shlex
 import subprocess
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -16,6 +17,32 @@ from bs4 import BeautifulSoup
 from .media import next_track, play_pause, prev_track, volume_set
 
 log = logging.getLogger("jarvis.tools")
+
+# Known install locations on Windows, checked in order (first hit wins).
+BROWSER_PATHS = {
+    "brave": [
+        r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+    ],
+    "chrome": [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+    ],
+    "edge": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"],
+    "firefox": [r"C:\Program Files\Mozilla Firefox\firefox.exe"],
+}
+
+
+def _launch_browser(url: str, browser: str = "brave") -> str:
+    """Open a URL in the user's chosen browser (default: Brave)."""
+    for exe in BROWSER_PATHS.get(browser.lower(), []):
+        if os.path.isfile(exe):
+            subprocess.Popen([exe, "--new-window", url])
+            return f"Opened in {browser}: {url}"
+    webbrowser.open(url)
+    return f"Opened {url} (default browser)"
 
 TOOLS_SPEC = [
     {
@@ -148,6 +175,18 @@ TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
+            "name": "play_on_youtube",
+            "description": "Find and actually PLAY a song or video on YouTube in the user's browser (resolves the exact video, opens it so it starts playing automatically). Use this whenever the user says 'play ...'.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "Song/video to find, e.g. 'believer imagine dragons'"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "open_app",
             "description": "Open an application or URL on the user's desktop (e.g. 'firefox', 'code', 'https://youtube.com').",
             "parameters": {
@@ -204,6 +243,7 @@ def make_registry(
     model: str | None = None,
     speaker=None,
     vision_enabled: bool = False,
+    browser: str = "brave",
 ) -> dict:
     root = Path(allowed_root).expanduser().resolve()
     blocked = {c.lower() for c in blocked_commands}
@@ -237,13 +277,36 @@ def make_registry(
 
     def open_app(target: str) -> str:
         if target.lower().startswith(("http://", "https://")):
-            webbrowser.open(target)
-            return f"Opened {target} in browser"
+            return _launch_browser(target, browser)
         parts = shlex.split(target)
         if parts and parts[0].lower() in blocked:
             raise ToolError(f"Command is blocked: {parts[0]}")
         subprocess.Popen(["xdg-open", target] if not parts else parts)
         return f"Launched {target}"
+
+    def play_on_youtube(query: str) -> str:
+        query = (query or "").strip()
+        if not query:
+            raise ToolError("query is empty")
+        video_id = None
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "yt_dlp", "--no-warnings", "--get-id", "--default-search", "ytsearch1", query],
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            for line in (proc.stdout or "").splitlines():
+                line = line.strip()
+                if len(line) == 11 and line.isalnum():
+                    video_id = line
+                    break
+        except Exception as exc:
+            log.warning("yt-dlp lookup failed: %s", exc)
+        if video_id:
+            return _launch_browser(f"https://www.youtube.com/watch?v={video_id}", browser)
+        # Fallback: open the search page (user presses play)
+        return _launch_browser(f"https://www.youtube.com/results?search_query={quote_plus(query)}", browser)
 
     def web_search(query: str) -> str:
         headers = {
@@ -359,6 +422,7 @@ def make_registry(
         "read_file": read_file,
         "write_file": write_file,
         "open_app": open_app,
+        "play_on_youtube": play_on_youtube,
         "web_search": web_search,
         "fetch_url": fetch_url,
         "play_pause": play_pause,

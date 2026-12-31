@@ -5,6 +5,15 @@ from pathlib import Path
 from .config import ROOT
 
 FILES = [
+    # Small English model: much better at making out what you said than base.en
+    ("https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/model.bin",
+     "models/faster-whisper-small.en/model.bin"),
+    ("https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/config.json",
+     "models/faster-whisper-small.en/config.json"),
+    ("https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/tokenizer.json",
+     "models/faster-whisper-small.en/tokenizer.json"),
+    ("https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/vocabulary.txt",
+     "models/faster-whisper-small.en/vocabulary.txt"),
     ("https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/model.bin",
      "models/faster-whisper-base.en/model.bin"),
     ("https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/config.json",
@@ -23,10 +32,6 @@ FILES = [
      "models/piper/en_US-ryan-high.onnx"),
     ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx.json",
      "models/piper/en_US-ryan-high.onnx.json"),
-    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_IN/neerja/medium/en_IN-neerja-medium.onnx",
-     "models/piper/en_IN-neerja-medium.onnx"),
-    ("https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_IN/neerja/medium/en_IN-neerja-medium.onnx.json",
-     "models/piper/en_IN-neerja-medium.onnx.json"),
 ]
 
 MIRROR = "https://hf-mirror.com"
@@ -61,14 +66,20 @@ def fetch(url: str, rel: str) -> None:
             last_err = exc
             print(f"\n  {dest.name}: attempt {attempt + 1} failed ({exc})")
             dest.unlink(missing_ok=True)
-    raise SystemExit(f"FAILED to download {dest.name}: {last_err}")
+    # Never abort the whole download because one file failed (e.g. a dead URL).
+    print(f"  WARNING: could not download {dest.name} ({last_err}) - skipping it")
 
 
 def main() -> None:
     print("Downloading Jarvis voice models (live progress, mirror fallback)...")
+    failures = 0
     for url, rel in FILES:
-        fetch(url, rel)
-    print("ALL MODELS READY")
+        try:
+            fetch(url, rel)
+        except SystemExit as exc:
+            failures += 1
+            print(f"  WARNING: {exc}")
+    print("ALL MODELS READY" if failures == 0 else f"DONE (with {failures} skipped files)")
 
 
 if __name__ == "__main__":
