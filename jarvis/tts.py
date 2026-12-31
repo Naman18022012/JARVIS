@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ class Speaker:
         self.voice = voice
         self.piper_voice = piper_voice
         self._piper = None
-        self._edge_ok = None
+        self._edge_fail = 0
 
     def say(self, text: str) -> None:
         if not text:
@@ -27,25 +28,53 @@ class Speaker:
             return
         self._say_piper(text)
 
-    def _say_edge(self, text: str) -> bool:
-        if self._edge_ok is False:
-            return False
+    def _run_edge(self, text: str, edge_tts, verify: bool) -> None:
+        async def generate(out: Path) -> None:
+            await edge_tts.Communicate(text, self.voice).save(str(out))
+
+        orig_ctx = ssl.create_default_context
+        if not verify:
+            def unverified(*args, **kwargs):
+                ctx = orig_ctx()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                return ctx
+            ssl.create_default_context = unverified
         try:
-            import edge_tts
-
-            async def generate(out: Path) -> None:
-                await edge_tts.Communicate(text, self.voice).save(str(out))
-
             with tempfile.TemporaryDirectory() as tmp:
                 mp3_path = Path(tmp) / "reply.mp3"
                 asyncio.run(generate(mp3_path))
                 self._play_mp3(mp3_path)
-            self._edge_ok = True
+        finally:
+            ssl.create_default_context = orig_ctx
+
+    def _say_edge(self, text: str) -> bool:
+        if self._edge_fail >= 5:
+            # Give Edge a fresh chance every 20 utterances (internet may be back).
+            self._edge_skip = getattr(self, "_edge_skip", 20) - 1
+            if self._edge_skip > 0:
+                return False
+            self._edge_fail = 0
+        try:
+            import edge_tts
+
+            try:
+                self._run_edge(text, edge_tts, verify=True)
+            except Exception as first_exc:
+                reason = str(first_exc).lower()
+                if "ssl" in reason or "certificate" in reason:
+                    # Same certificate problem as the updater (clock, antivirus,
+                    # proxy). Retry once without verification so Ryan's voice
+                    # still works.
+                    self._run_edge(text, edge_tts, verify=False)
+                else:
+                    raise
+            self._edge_fail = 0  # worked: keep using Edge next time
             return True
         except Exception as exc:
-            if self._edge_ok is None:
-                print(f"[edge-tts unavailable ({exc}); using piper voice instead]")
-            self._edge_ok = False
+            self._edge_fail += 1
+            if self._edge_fail >= 5:
+                print(f"[edge-tts keeps failing ({str(exc)[:120]}) - using piper voice for now]")
             return False
 
     def _play_mp3(self, mp3_path: Path) -> None:
