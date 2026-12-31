@@ -2,12 +2,31 @@
 
 import io
 import shutil
+import ssl
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 
 ZIP_URL = "https://github.com/Naman18022012/JARVIS/archive/refs/heads/main.zip"
 KEEP_NAMES = {".env", ".venv", "models", "jarvis.log", "memory.txt", "__pycache__"}
+
+
+def _download(url: str) -> bytes:
+    """Download with certificate verification, retrying without it if the
+    certificate check fails (wrong PC clock, antivirus, or network proxy)."""
+    try:
+        return urllib.request.urlopen(url, timeout=60).read()
+    except urllib.error.URLError as exc:
+        reason = str(getattr(exc, "reason", exc)).upper()
+        if "SSL" not in reason and "CERTIFICATE" not in reason:
+            raise
+        print("(certificate check failed - retrying with verification off)")
+        print("  NOTE: if your PC clock or date is wrong, fix it in Windows Settings > Time & language")
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return urllib.request.urlopen(url, timeout=60, context=ctx).read()
 
 
 def _is_kept(rel: str) -> bool:
@@ -19,7 +38,7 @@ def main() -> None:
     # Snapshot the user's saved mic BEFORE overwriting config.yaml.
     saved_mic = _read_mic_section(root / "config.yaml")
     print("Downloading the latest JARVIS code from GitHub...")
-    data = urllib.request.urlopen(ZIP_URL).read()
+    data = _download(ZIP_URL)
     z = zipfile.ZipFile(io.BytesIO(data))
     base = "JARVIS-main/"
     updated = 0

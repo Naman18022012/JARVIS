@@ -1,8 +1,25 @@
 """Direct, resumable, progress-printing model downloader with mirror fallback."""
+import ssl
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 from .config import ROOT
+
+
+def _open(url: str, timeout: int = 60):
+    """Open a URL, retrying without certificate verification on SSL errors."""
+    try:
+        return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis/1.0"}), timeout=timeout)
+    except urllib.error.URLError as exc:
+        reason = str(getattr(exc, "reason", exc)).upper()
+        if "SSL" not in reason and "CERTIFICATE" not in reason:
+            raise
+        print(f"  (certificate check failed for {url.split('/')[2]} - retrying with verification off)")
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis/1.0"}), timeout=timeout, context=ctx)
 
 FILES = [
     # Small English model: much better at making out what you said than base.en
@@ -47,8 +64,7 @@ def fetch(url: str, rel: str) -> None:
     last_err = None
     for attempt, target in enumerate(urls):
         try:
-            req = urllib.request.Request(target, headers={"User-Agent": "jarvis/1.0"})
-            with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
+            with _open(target) as resp, open(dest, "wb") as out:
                 total = int(resp.headers.get("content-length") or 0)
                 done = 0
                 while True:
