@@ -61,8 +61,11 @@ class WakeWordListener:
         """Blocking generator loop: returns full utterance audio once detected."""
         buffer: list[np.ndarray] = []
         silent = [0]
+        listened = [0]
         self.ring.clear()
         self.model.reset()
+        self._recent = deque(maxlen=max(1, 2000 // CHUNK_MS))  # peaks of last ~2s
+        self._utt_peak = 0.0
 
         def callback(indata, frames, time_info, status):
             chunk = (indata[:, 0] * 32767).astype(np.int16)
@@ -78,9 +81,23 @@ class WakeWordListener:
                 self.ring.clear()
             elif self.listening:
                 buffer.append(chunk)
+                listened[0] += 1
+                if peak > self._utt_peak:
+                    self._utt_peak = peak
+                self._recent.append(peak)
                 # End of speech = wake score drops AND the mic is actually quiet.
                 # Score alone dips during normal speech and cut people off mid-sentence.
-                if score < self.threshold * 0.4 and peak < 0.02:
+                # The quiet level is RELATIVE to the last ~2 seconds of speech (a
+                # rolling window, so a loud "hey jarvis" followed by a quieter
+                # question doesn't get the question treated as silence), and the
+                # first ~1.5s can never end the utterance - that is when the wake
+                # word is still ringing and a breath would cut you off.
+                quiet = max(0.006, max(self._recent) * 0.3)
+                if (
+                    score < self.threshold * 0.4
+                    and peak < quiet
+                    and listened[0] >= 1500 // CHUNK_MS
+                ):
                     silent[0] += 1
                 else:
                     silent[0] = 0
@@ -103,4 +120,6 @@ class WakeWordListener:
             while silent[0] < self.silence_chunks and len(buffer) < max_chunks:
                 sd.sleep(CHUNK_MS)
         self.listening = False
-        return np.concatenate(buffer).astype(np.float32) / 32767.0
+        audio = np.concatenate(buffer).astype(np.float32) / 32767.0
+        print(f"[heard {len(audio) / SAMPLE_RATE:.1f}s of speech, mic peak {self._utt_peak:.3f}]")
+        return audio
